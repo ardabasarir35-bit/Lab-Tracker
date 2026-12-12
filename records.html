@@ -63,6 +63,8 @@ function accountOf(row){const raw=String(row["Ham hekim"]||row["Hekim / Klinik"]
 const excludedBlockIds=new Set(["121202620235"]);
 function blockTokens(row){return String(row["Blok ID"]??"").split(/[,;\\s/]+/).map(x=>x.trim()).filter(Boolean)}
 function isExcludedArchiveRow(row){
+ const clinic=String(row["Hekim / Klinik"]??"").trim();const patient=String(row["Hasta adı / kodu"]??"").trim();
+ if(/^CUT\s*[-–—]?\s*\d+$/i.test(clinic)||/^CUT\s*[-–—]?\s*\d+$/i.test(patient))return true;
  if(blockTokens(row).some(id=>excludedBlockIds.has(id)))return true;
  const names=[row["Blok adı (orijinal)"],row["Blok adı"],row["Orijinal blok adı"],row["Batch"]].filter(Boolean).join(" ");
  const norm=names.toLocaleUpperCase("tr-TR").replace(/İ/g,"I");
