@@ -23,7 +23,7 @@ function parse(d){
   {test:/^berfin\s+uğur$/i,patient:"Berfin Uğur",doctor:"Smile Dent"},
   {test:/^berfin\s+hanım\s+kemal\s+şahin$/i,patient:"Berfin Hanım",doctor:"Smile Dent"}
  ];
- const exact=special.find(x=>x.test(cleaned));if(exact)return {patient:exact.doctor==="Ali Gürkan / Bülent Gökçe"?(cleaned.match(/^\d+/)||[""])[0]:exact.patient,doctor:exact.doctor,status:"Öneri: kullanıcı eşleştirmesi"};
+ const exact=special.find(x=>x.test.test(cleaned));if(exact)return {patient:exact.doctor==="Ali Gürkan / Bülent Gökçe"?(cleaned.match(/^\d+/)||[""])[0]:exact.patient,doctor:exact.doctor,status:"Öneri: kullanıcı eşleştirmesi"};
  
  const old=String(d["Hekim / Klinik"]||"").trim();
  const validOld=old&&!/^(?:-|belirlenemedi|bilinmiyor|yok|unknown)$/i.test(old)&&!/^\d{7,12}$/.test(old);
