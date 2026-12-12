@@ -18,7 +18,9 @@ function labSplit(row){
   const begin=chars[found.at]?.i??0,finish=chars[found.at+found.key.length-1]?.i??begin;
   const patient=(raw.slice(0,begin)+" "+raw.slice(finish+1)).trim().replace(/^[-_,.\s]+|[-_,.\s]+$/g,"");
   out["Hasta adı / kodu"]=patient;
-  out["Hekim / Klinik"]=found.name;
+  const existing=labFold(row["Hekim / Klinik"]||"");
+  const isAliBulent=(found.name==="Ali Gürkan"&&existing.includes("bulentgokce"))||(found.name==="Bülent Gökçe"&&existing.includes("aligurkan"));
+  out["Hekim / Klinik"]=isAliBulent?"Ali Gürkan / Bülent Gökçe":found.name;
  }else{
   out["Hasta adı / kodu"]=raw;
   const doctor=labFold(row["Ham hekim"]||row["Hekim / Klinik"]);
