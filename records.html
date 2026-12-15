@@ -89,6 +89,7 @@ const confirmedRemillCorrections={
  "d5f1eadf-cdcd-44b2-94df-37d7fc2fce14":{patient:"Yağmur Akın",clinic:"Ultimadent",teeth:"46",units:1,remill:"1. kazıma (doğrulandı)"}
 };
 const confirmedJobCorrections={
+ "d630228e-f570-4554-a149-2022f3292a24":{patient:"",clinic:"Katip Çelebi",teeth:"14",units:1},
  "86a9a83d-6e1d-488d-a4b5-3feafde0aa93":{patient:"Güner Şentürk",clinic:"Dentaldente",teeth:"14-13-12-11-21-22-23-24-25-26",units:10},
  "cc93d30c-21bf-400b-8867-1b86015744e2":{patient:"Güner Şentürk",clinic:"Dentaldente",teeth:"46-45-44-43-42-41-31-32-33-34-35-36",units:12},
  "12fd4188-2e99-456b-b2dc-369e25f3d30c":{patient:"İsmail Yılmaz Çelik",teeth:"47-46-45-44-43-42-41-31-32-33-34-35-36-37",units:14},
@@ -100,7 +101,7 @@ const confirmedJobCorrections={
  "aca66a23-42f5-4294-8ee4-9e3d7cce39f1":{clinic:"DentGroup Bornova",patient:"Hasta adı bekleniyor",date:"2026-11-18 13:36:15"},
  "cd9854a2-6e03-4784-a3bf-5321356ba03e":{clinic:"DentGroup Bornova",patient:"Hasta adı bekleniyor",date:"2026-11-18 13:36:15"}
 };
-function normalizedLabSplit(row){const d=labSplit(row);for(const field of ["Hasta adı / kodu","Hekim / Klinik"]){if(typeof d[field]==="string")d[field]=normalizePersonSpacing(d[field]);}const block=String(d["Blok ID"]||"").trim();const name=String(d["Hasta adı / kodu"]||"").toLocaleLowerCase("tr-TR").replace(/\s+/g,"");if((block==="11252026121559"&&name.includes("ismailyılmazçelik"))||(block==="125202614533"&&name.includes("ismailyılmazçeli"))||(block==="1124202665951"&&String(d["Hasta adı / kodu"]||"").trim()==="25")){d["Hasta adı / kodu"]="İsmail Yılmaz Çelik";d["Hekim / Klinik"]="Ali Gürkan / Bülent Gökçe";d["Doğrulama notu"]="Aynı hastanın iki farklı materyaldeki üretimi";}const id=String(d["İş ID"]||row["İş ID"]||"").trim();const c=confirmedRemillCorrections[id]||confirmedJobCorrections[id];if(c){if(c.patient)d["Hasta adı / kodu"]=c.patient;if(c.clinic)d["Hekim / Klinik"]=c.clinic;if(c.teeth)d["Diş kodu"]=c.teeth;if(c.units)d["Üye sayısı"]=String(c.units);if(c.date)d["Üretime gönderilme tarihi"]=c.date;d["Doğrulama notu"]=c.remill?("Kullanıcı tarafından doğrulandı: "+c.remill+"; aynı hasta/diş için ayrı CAM iş ID korunur"):"Kullanıcı tarafından doğrulandı (görünüm düzeltmesi)";}return d}
+function normalizedLabSplit(row){const d=labSplit(row);for(const field of ["Hasta adı / kodu","Hekim / Klinik"]){if(typeof d[field]==="string")d[field]=normalizePersonSpacing(d[field]);}const block=String(d["Blok ID"]||"").trim();const name=String(d["Hasta adı / kodu"]||"").toLocaleLowerCase("tr-TR").replace(/\s+/g,"");if((block==="11252026121559"&&name.includes("ismailyılmazçelik"))||(block==="125202614533"&&name.includes("ismailyılmazçeli"))||(block==="1124202665951"&&String(d["Hasta adı / kodu"]||"").trim()==="25")){d["Hasta adı / kodu"]="İsmail Yılmaz Çelik";d["Hekim / Klinik"]="Ali Gürkan / Bülent Gökçe";d["Doğrulama notu"]="Aynı hastanın iki farklı materyaldeki üretimi";}const id=String(d["İş ID"]||row["İş ID"]||"").trim();const c=confirmedRemillCorrections[id]||confirmedJobCorrections[id];if(c){if(Object.prototype.hasOwnProperty.call(c,"patient"))d["Hasta adı / kodu"]=c.patient;if(c.clinic)d["Hekim / Klinik"]=c.clinic;if(c.teeth)d["Diş kodu"]=c.teeth;if(c.units)d["Üye sayısı"]=String(c.units);if(c.date)d["Üretime gönderilme tarihi"]=c.date;d["Doğrulama notu"]=c.remill?("Kullanıcı tarafından doğrulandı: "+c.remill+"; aynı hasta/diş için ayrı CAM iş ID korunur"):"Kullanıcı tarafından doğrulandı (görünüm düzeltmesi)";}return d}
 function camSyncRow(job){
  const id=String(job.job_id||"").trim().toLowerCase();
  const correction=confirmedRemillCorrections[id]||confirmedJobCorrections[id]||{};
@@ -109,7 +110,7 @@ function camSyncRow(job){
  const rawClinic=normalizePersonSpacing(job.clinic||"");
  const parsed=labSplit({"Ham hasta":rawPatient,"Ham hekim":String(job.original_clinic||rawClinic),"Hasta adı / kodu":rawPatient,"Hekim / Klinik":rawClinic});
  const clinic=correction.clinic||parsed["Hekim / Klinik"]||"";
- const patient=correction.patient||parsed["Hasta adı / kodu"]||"";
+ const patient=Object.prototype.hasOwnProperty.call(correction,"patient")?correction.patient:(parsed["Hasta adı / kodu"]||"");
  const row={
   "İş ID":id,
   "Blok ID":String(job.block_id||""),
@@ -122,8 +123,8 @@ function camSyncRow(job){
   "Diş kodu":correction.teeth||"",
   "Üye sayısı":correction.units||"",
   "Parça sayısı":rawParts.length||"",
-  "Materyal":"Kontrol gerekli",
-  "Renk":"Kontrol gerekli",
+  "Materyal":id==="d630228e-f570-4554-a149-2022f3292a24"?"ALTYAPI ZRO":"Kontrol gerekli",
+  "Renk":id==="d630228e-f570-4554-a149-2022f3292a24"?"A2":"Kontrol gerekli",
   "Orijinal dosya adı":String(job.filename||""),
   "Kaynak dosya":String(job.source_file||""),
   "Not":correction.remill?"Kullanıcı tarafından doğrulandı": "CAM otomatik: isim ayrıştırması kontrol edilmeli; materyal, renk ve diş kodu doğrulanmadı"
