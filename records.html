@@ -105,13 +105,19 @@ function camSyncRow(job){
  const id=String(job.job_id||"").trim().toLowerCase();
  const correction=confirmedRemillCorrections[id]||confirmedJobCorrections[id]||{};
  const rawParts=Array.isArray(job.parts)?job.parts:[];
+ const rawPatient=normalizePersonSpacing(job.patient||"");
+ const rawClinic=normalizePersonSpacing(job.clinic||"");
+ const parsed=labSplit({"Ham hasta":rawPatient,"Ham hekim":String(job.original_clinic||rawClinic),"Hasta adı / kodu":rawPatient,"Hekim / Klinik":rawClinic});
+ const clinic=correction.clinic||parsed["Hekim / Klinik"]||"";
+ const patient=correction.patient||parsed["Hasta adı / kodu"]||"";
  const row={
   "İş ID":id,
   "Blok ID":String(job.block_id||""),
-  "Hasta adı / kodu":correction.patient||String(job.patient||""),
-  "Hekim / Klinik":correction.clinic||String(job.clinic||""),
-  "Ham hasta":String(job.patient||""),
-  "Ham hekim":String(job.original_clinic||""),
+  "Hasta adı / kodu":patient,
+  "Hekim / Klinik":/^\\d{7,12}$/.test(clinic)?"":clinic,
+  "3Shape hesap ID":accountOf({"Ham hekim":String(job.original_clinic||rawClinic)}),
+  "Ham hasta":rawPatient,
+  "Ham hekim":String(job.original_clinic||rawClinic),
   "Üretime gönderilme tarihi":String(job.created_at||"").replace("T"," ").replace(/Z$/,""),
   "Diş kodu":correction.teeth||"",
   "Üye sayısı":correction.units||"",
@@ -120,7 +126,7 @@ function camSyncRow(job){
   "Renk":"Kontrol gerekli",
   "Orijinal dosya adı":String(job.filename||""),
   "Kaynak dosya":String(job.source_file||""),
-  "Not":correction.remill?"Kullanıcı tarafından doğrulandı": "CAM otomatik aktarım; materyal, renk ve diş kodu doğrulanmadı"
+  "Not":correction.remill?"Kullanıcı tarafından doğrulandı": "CAM otomatik: isim ayrıştırması kontrol edilmeli; materyal, renk ve diş kodu doğrulanmadı"
  };
  return {row_data:row};
 }
