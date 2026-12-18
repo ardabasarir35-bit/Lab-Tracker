@@ -103,6 +103,40 @@ const confirmedJobCorrections={
  "cd9854a2-6e03-4784-a3bf-5321356ba03e":{clinic:"DentGroup Bornova",patient:"Hasta adı bekleniyor",date:"2026-11-18 13:36:15"}
 };
 function normalizedLabSplit(row){const d=labSplit(row);for(const field of ["Hasta adı / kodu","Hekim / Klinik"]){if(typeof d[field]==="string")d[field]=normalizePersonSpacing(d[field]);}const block=String(d["Blok ID"]||"").trim();const name=String(d["Hasta adı / kodu"]||"").toLocaleLowerCase("tr-TR").replace(/\s+/g,"");if((block==="11252026121559"&&name.includes("ismailyılmazçelik"))||(block==="125202614533"&&name.includes("ismailyılmazçeli"))||(block==="1124202665951"&&String(d["Hasta adı / kodu"]||"").trim()==="25")){d["Hasta adı / kodu"]="İsmail Yılmaz Çelik";d["Hekim / Klinik"]="Ali Gürkan / Bülent Gökçe";d["Doğrulama notu"]="Aynı hastanın iki farklı materyaldeki üretimi";}const id=String(d["İş ID"]||row["İş ID"]||"").trim();const c=confirmedRemillCorrections[id]||confirmedJobCorrections[id];if(c){if(Object.prototype.hasOwnProperty.call(c,"patient"))d["Hasta adı / kodu"]=c.patient;if(c.clinic)d["Hekim / Klinik"]=c.clinic;if(c.teeth)d["Diş kodu"]=c.teeth;if(c.units)d["Üye sayısı"]=String(c.units);if(c.date)d["Üretime gönderilme tarihi"]=c.date;d["Doğrulama notu"]=c.remill?("Kullanıcı tarafından doğrulandı: "+c.remill+"; aynı hasta/diş için ayrı CAM iş ID korunur"):"Kullanıcı tarafından doğrulandı (görünüm düzeltmesi)";}return d}
+let camBlockMetadata=new Map();
+async function fetchBlockMetadata(){
+ const out=new Map();for(let from=0;;from+=500){const {data,error}=await client.from("cam_block_metadata").select("block_id,block_name,material_type,manufacturer,charge,serial_number,thickness_mm").order("block_id").range(from,from+499);if(error){console.warn("Blok bilgileri okunamadı",error.message);return out}for(const row of data||[])out.set(String(row.block_id),row);if(!data||data.length<500)break}return out;
+}
+function physicalBlockDetails(meta){
+ if(!meta)return {};
+ const labels=[meta.block_name,meta.manufacturer].map(v=>String(v||"").trim()).filter(Boolean);
+ const raw=labels.join(" ")+" "+String(meta.material_type||"");
+ let material="";
+ if(/\bWAX\b/i.test(raw))material="WAX";
+ else if(/\bPMMA\b/i.test(raw))material="PMMA";
+ else if(/GRANDIO|COMPOSITE|KOMPOZ[İI]T/i.test(raw))material="KOMPOZİT";
+ else if(/2[.,]0/i.test(raw)&&/SAGEMAX|MULT[İI]|ZRO/i.test(raw))material="2.0 MULTİ ZRO";
+ else if(/SAGEMAX/i.test(raw))material="ALTYAPI ZRO";
+ else if(/\bPRIME\b|MULT[İI]\s*ZRO|MONO\s*ZRO/i.test(raw))material="MULTİ ZRO";
+ else if(/SPLINT/i.test(raw))material="SPLINT";
+ else if(/\b(?:TI|TITANIUM|TITANYUM)\b|BEGOTI/i.test(raw))material="TI";
+ else if(/CO[\s-]*CR/i.test(raw))material="CO-CR STLYE";
+ else if(/IVOTION/i.test(raw))material="IVOTION";
+ else if(/\bZRO\b|ZIRCAD|ZIRCON|ZİRKON/i.test(raw))material="ZRO";
+ const shades=new Set();
+ for(const label of labels){const spaced=label.toUpperCase().replace(/MM(?=(?:A[1-4]|B[1-4]|C[1-4]|D[1-4]|BL[0-4]|[O0]M[1-3]))/g,"MM ");for(const m of spaced.matchAll(/(?:^|[^A-Z0-9])((?:0|O)M[123]|A3[.,]5|A[1-4]|B[1-4]|C[1-4]|D[1-4]|BL[0-4])(?=$|[^A-Z0-9])/g)){const col=cleanShade(m[1]);if(col)shades.add(col)}}
+ const shade=["WAX","TI","SPLINT","CO-CR STLYE"].includes(material)?"-":shades.size===1?[...shades][0]:"";
+ return {material,shade,blockName:meta.block_name||meta.manufacturer||"",thickness:meta.thickness_mm||""};
+}
+function manualBlockValue(value,source){return !!value&&(!source||/kullanıcı|kullanici/i.test(String(source)))}
+function applyArchiveBlock(item){
+ const d={...item.row_data};const physical=physicalBlockDetails(camBlockMetadata.get(String(d["Blok ID"]||"")));if(!physical.material&&!physical.shade&&!physical.blockName)return item;
+ const existingMat=String(d["Materyal"]||"");const existingShade=String(d["Renk"]||"");
+ if(physical.material&&(!existingMat||/kontrol gerekli|belirlenemedi/i.test(existingMat)))d["Materyal"]=physical.material;
+ if(physical.shade&&(!existingShade||/^(?:-|0|kontrol gerekli|belirlenemedi)$/i.test(existingShade)))d["Renk"]=physical.shade;
+ if(physical.blockName)d["CAM blok adı"]=physical.blockName;if(physical.thickness)d["Blok kalınlığı (mm)"]=physical.thickness;
+ return {...item,row_data:d};
+}
 function camSyncRow(job){
  const id=String(job.job_id||"").trim().toLowerCase();
  const correction=confirmedRemillCorrections[id]||confirmedJobCorrections[id]||{};
@@ -115,11 +149,13 @@ function camSyncRow(job){
  const clinic=verified.confirmed_clinic||correction.clinic||parsed["Hekim / Klinik"]||"";
  const patient=verified.confirmed_patient??correction.patient??parsed["Hasta adı / kodu"]??"";
  const type=verified.work_type||"";
- const material=verified.material||(/wax/i.test(type)?"WAX":/altyapı/i.test(type)?"ALTYAPI ZRO":id==="d630228e-f570-4554-a149-2022f3292a24"?"ALTYAPI ZRO":"Kontrol gerekli");
- const shade=verified.shade||(id==="d630228e-f570-4554-a149-2022f3292a24"?"A2":material==="WAX"?"":"Kontrol gerekli");
+ const physical=physicalBlockDetails(camBlockMetadata.get(String(job.block_id||""))||job.block_metadata);
+ const explicitMat=physical.material&&physical.material!=="ZRO"?physical.material:"";
+ const material=(manualBlockValue(verified.material,verified.material_source)?verified.material:"")||explicitMat||verified.material||(/wax/i.test(type)?"WAX":/altyapı/i.test(type)?"ALTYAPI ZRO":id==="d630228e-f570-4554-a149-2022f3292a24"?"ALTYAPI ZRO":physical.material||"Kontrol gerekli");
+ const shade=(manualBlockValue(verified.shade,verified.shade_source)?verified.shade:"")||physical.shade||verified.shade||(id==="d630228e-f570-4554-a149-2022f3292a24"?"A2":["WAX","TI","SPLINT","CO-CR STLYE"].includes(material)?"-":"Kontrol gerekli");
  const row={
   "__cam":true,
-  "İş ID":id,"Blok ID":String(job.block_id||""),
+  "İş ID":id,"Blok ID":String(job.block_id||""),"CAM blok adı":physical.blockName||"","Blok kalınlığı (mm)":physical.thickness||"",
   "Hasta adı / kodu":patient,"Hekim / Klinik":/^\d{7,12}$/.test(clinic)?"":clinic,
   "3Shape hesap ID":accountOf({"Ham hekim":String(job.original_clinic||rawClinic)}),
   "Ham hasta":rawPatient,"Ham hekim":String(job.original_clinic||rawClinic),
@@ -140,7 +176,7 @@ function groupCam(items){
   const out={...rows[0],__groupedMaterial:true};const segments=new Map();
   for(const d of rows){const mat=displayValue(d,"Materyal")||"Kontrol gerekli",shade=displayValue(d,"Renk")||"";const key=mat+"|"+shade;if(!segments.has(key))segments.set(key,{mat,shade,teeth:[],units:0,known:true});const seg=segments.get(key);if(d["Diş kodu"])seg.teeth.push(d["Diş kodu"]);if(d["Üye sayısı"]===""||!Number.isFinite(Number(d["Üye sayısı"])))seg.known=false;else seg.units+=Number(d["Üye sayısı"])}
   const values=[...segments.values()];out["Materyal"]=values.map(x=>x.mat).join(" / ");out["Renk"]=values.map(x=>x.shade).join(" / ");out["Diş kodu"]=values.map(x=>(values.length>1?x.mat+": ":"")+x.teeth.join(", ")).filter(Boolean).join(" / ");out["Üye sayısı"]=values.length===1?(values[0].known?values[0].units:"Kontrol gerekli"):values.map(x=>x.mat+": "+(x.known?x.units:"Kontrol gerekli")).join(" / ");out["Parça sayısı"]=rows.length;out["İş sayısı"]=rows.length;
-  for(const field of ["Blok ID","3Shape hesap ID","İş türü","Not"])out[field]=[...new Set(rows.map(d=>d[field]).filter(Boolean))].join(" / ");
+  for(const field of ["Blok ID","CAM blok adı","Blok kalınlığı (mm)","3Shape hesap ID","İş türü","Not"])out[field]=[...new Set(rows.map(d=>d[field]).filter(Boolean))].join(" / ");
   out["Üretime gönderilme tarihi"]=rows.map(d=>d["Üretime gönderilme tarihi"]).sort().at(-1);
   return {row_data:out};
  });
@@ -158,15 +194,17 @@ for(const missing of segmentList.filter(x=>x.shade==="Kontrol gerekli"&&!x.__dup
  const known=segmentList.filter(x=>x!==missing&&x.mat===missing.mat&&validShades.has(x.shade)&&x.parts.size===missing.parts.size&&[...x.parts].every(p=>missing.parts.has(p))&&x.teeth.size===missing.teeth.size&&[...x.teeth].every(t=>missing.teeth.has(t)));
  if(known.length===1)missing.__duplicateOf=known[0];
 }
-const values=segmentList.filter(x=>!x.__duplicateOf);out["Materyal"]=values.map(s=>s.mat).join(" / ");out["Renk"]=values.map(s=>s.shade).join(" / ");if(rows.some(d=>String(d["Blok ID"]??"").split(/[,\s/]+/).includes("0221202693532"))){out["Materyal"]="PMMA";out["Renk"]="B1";}if(rows.some(d=>String(d["Blok ID"]??"").split(/[,\s/]+/).includes("14052025194026"))){out["Materyal"]="MULTİ ZRO";out["Renk"]="C2";}if(rows.length===1){const correction=blockCorrection(rows[0]);if(correction){out["Materyal"]=correction.material;out["Renk"]=correction.shade;if(correction.blockName){out["Blok adı (orijinal)"]=correction.blockName;out["Blok adı"]=correction.blockName;}}}out["Diş kodu"]=values.map(s=>s.mat+" ("+s.shade+"): "+[...s.parts].join(", ")).join(" / ");out["Üye sayısı"]=values.map(s=>s.mat+": "+s.teeth.size).join(" / ");out["Parça sayısı"]=values.reduce((n,s)=>n+s.parts.size,0);if(rows.some(d=>String(d["Blok ID"]??"").includes("1119202685746"))&&labFold(out["Hekim / Klinik"])==="qklinik"){out["Üye sayısı"]="3";out["Hasta adı / kodu"]="Q Klinik";}out["Blok ID"]=[...blocks].join(", ");out["Üretime gönderilme tarihi"]=[...dates].join(", ");out["Not"]=[...errors].join(" | ");out.__verifiedProvider=rows.every(d=>d.__verifiedProvider);return {row_data:out}})}
+const values=segmentList.filter(x=>!x.__duplicateOf);out["Materyal"]=values.map(s=>s.mat).join(" / ");out["Renk"]=values.map(s=>s.shade).join(" / ");if(rows.some(d=>String(d["Blok ID"]??"").split(/[,\s/]+/).includes("0221202693532"))){out["Materyal"]="PMMA";out["Renk"]="B1";}if(rows.some(d=>String(d["Blok ID"]??"").split(/[,\s/]+/).includes("14052025194026"))){out["Materyal"]="MULTİ ZRO";out["Renk"]="C2";}if(rows.length===1){const correction=blockCorrection(rows[0]);if(correction){out["Materyal"]=correction.material;out["Renk"]=correction.shade;if(correction.blockName){out["Blok adı (orijinal)"]=correction.blockName;out["Blok adı"]=correction.blockName;}}}out["Diş kodu"]=values.map(s=>s.mat+" ("+s.shade+"): "+[...s.parts].join(", ")).join(" / ");out["Üye sayısı"]=values.map(s=>s.mat+": "+s.teeth.size).join(" / ");out["Parça sayısı"]=values.reduce((n,s)=>n+s.parts.size,0);if(rows.some(d=>String(d["Blok ID"]??"").includes("1119202685746"))&&labFold(out["Hekim / Klinik"])==="qklinik"){out["Üye sayısı"]="3";out["Hasta adı / kodu"]="Q Klinik";}out["Blok ID"]=[...blocks].join(", ");for(const field of ["CAM blok adı","Blok kalınlığı (mm)"])out[field]=[...new Set(rows.map(d=>d[field]).filter(Boolean))].join(" / ");out["Üretime gönderilme tarihi"]=[...dates].join(", ");out["Not"]=[...errors].join(" | ");out.__verifiedProvider=rows.every(d=>d.__verifiedProvider);return {row_data:out}})}
 function show(logged){$("login").classList.toggle("hidden",logged);$("dashboard").classList.toggle("hidden",!logged)}
 function err(message){$("message").textContent=message||""}
 async function load(){
  err("");$("count").textContent="Kayıtlar yükleniyor…";const sheet=$("sheet").value;let items=[];
- const camCols=["Hekim / Klinik","Hasta adı / kodu","Üretime gönderilme tarihi","Blok ID","Diş kodu","Parça sayısı","Üye sayısı","Materyal","Renk","İş türü","3Shape hesap ID","Not"];
+ camBlockMetadata=await fetchBlockMetadata();if(sheet!==$("sheet").value)return;
+ const camCols=["Hekim / Klinik","Hasta adı / kodu","Üretime gönderilme tarihi","Blok ID","CAM blok adı","Blok kalınlığı (mm)","Diş kodu","Parça sayısı","Üye sayısı","Materyal","Renk","İş türü","3Shape hesap ID","Not"];
  if(sheet==="CAM otomatik"){all=await fetchCam(false);prepared=all;cols=camCols;render();return;}
  for(let from=0;;from+=500){const {data,error}=await client.from("lab_excel_rows").select("row_number,row_data").eq("sheet_name",sheet).order("row_number",{ascending:true}).range(from,from+499);if(error)throw error;items.push(...data);if(data.length<500)break}
  if(sheet!==$("sheet").value)return;
+ items=items.map(applyArchiveBlock);
  all=items.filter(item=>{const row=item.row_data||{};const jobId=String(row["İş ID"]||row["job_id"]||"").trim().toLowerCase();return !isExcludedArchiveRow(row)&&!excludedSecondMillingJobIds.has(jobId)});
  prepared=groupedRecords();cols=[...new Set(items.flatMap(r=>Object.keys(r.row_data||{})))].filter(c=>!HIDDEN.has(c));
  if(["Birleştirilmiş işler","Tek tek işler","Hasta listesi"].includes(sheet)){
