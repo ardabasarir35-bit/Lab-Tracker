@@ -12,15 +12,16 @@
 .prodScroll tr>:first-child{text-align:left}
 .prodScroll tr>:nth-child(2){color:#a9d5ff}
 .prodScroll tr>:nth-child(3){color:#ffd692}
-.prodScroll tr>:nth-child(4){color:#8aefda;font-weight:700}
-.prodScroll tr>:nth-child(5){border-left:1px solid #40536b}
-.prodScroll tr>:nth-child(n+5){color:#bacadd}
+.prodScroll tr>:nth-child(4){color:#d3bfff}
+.prodScroll tr>:nth-child(5){color:#8aefda;font-weight:700}
+.prodScroll tr>:nth-child(6){border-left:1px solid #40536b}
+.prodScroll tr>:nth-child(n+6){color:#bacadd}
 .prodScroll tbody tr:hover{background:#20344a}
 #periodInfo{display:block;margin-top:9px;line-height:1.45}
-@media(max-width:680px){#production{padding:9px}.prodTop h2{font-size:15px}.prodTop button{padding:7px 9px}.prodScroll :is(td,th){font-size:12px;padding:9px 6px}.prodScroll tr>:nth-child(n+5){display:none}.prodScroll table{white-space:normal}}
+@media(max-width:680px){#production{padding:9px}.prodTop h2{font-size:15px}.prodTop button{padding:7px 9px}.prodScroll :is(td,th){font-size:12px;padding:9px 6px}.prodScroll tr>:nth-child(n+6){display:none}.prodScroll table{white-space:normal}}
 </style></head><body><main><h1>Lab Tracker</h1><section id="login" class="panel"><h2>Giriş yap</h2><p>Supabase'de oluşturduğun yetkili hesabın e-posta adresini ve şifresini kullan.</p><form id="form"><label for="email">E-posta</label><input id="email" type="email" autocomplete="username" required><label for="password">Şifre</label><input id="password" type="password" autocomplete="current-password" required><p><button type="submit">Giriş yap</button></p></form></section><section id="dashboard" class="hidden"><div class="tools"><strong id="count"></strong><button id="logout">Çıkış yap</button></div><section class="panel" id="production" aria-label="Üretim özeti" hidden>
 <div class="prodTop"><h2>Üretim özeti</h2><div role="group" aria-label="Dönem seçimi"><button id="weekly" type="button" aria-pressed="true">Haftalık</button><button type="button" id="monthly" aria-pressed="false">Aylık</button></div></div>
-<div class="prodScroll" tabindex="0" role="region" aria-label="Dönemlere göre üye sayıları"><table><thead><tr><th scope="col" id="periodTitle">Hafta</th><th scope="col">Zirkon</th><th scope="col">WAX</th><th scope="col">Toplam</th><th scope="col">Altyapı</th><th scope="col">Multi</th><th scope="col">2.0 Multi</th></tr></thead><tbody id="periodRows"></tbody></table></div>
+<div class="prodScroll" tabindex="0" role="region" aria-label="Dönemlere göre üye sayıları"><table><thead><tr><th scope="col" id="periodTitle">Hafta</th><th scope="col">Zirkon</th><th scope="col">WAX</th><th scope="col">METAL</th><th scope="col">Toplam</th><th scope="col">Altyapı</th><th scope="col">Multi</th><th scope="col">2.0 Multi</th></tr></thead><tbody id="periodRows"></tbody></table></div>
 <small id="periodInfo"></small></section><div class="panel"><div class="tools"><select id="sheet" aria-label="Excel sayfası"><option value="Birleştirilmiş işler">Birleştirilmiş işler</option><option value="Hasta listesi">Hasta listesi</option><option value="Tek tek işler">Tek tek işler</option><option value="CAM otomatik">CAM otomatik (senkronize)</option><option value="Açıklamalar">Açıklamalar</option></select><select id="dateSort" aria-label="Tarihe göre sırala" title="Üretime gönderilme tarihine göre sırala"><option value="original">Orijinal sıralama</option><option value="newest" selected>Tarih: Yeniden eskiye</option><option value="oldest">Tarih: Eskiden yeniye</option></select><input id="search" type="search" placeholder="Genel arama…"><input id="clinicSearch" type="search" placeholder="Klinik / Hekim ara…"><input id="patientSearch" type="search" placeholder="Hasta ara…"><input id="shadeSearch" type="search" placeholder="Renk ara (A2)…"><input id="materialSearch" type="search" placeholder="Materyal ara…"><input id="toothSearch" type="search" placeholder="Diş numarası ara (11, 14)…"><button id="clearSearch" type="button">Aramaları temizle</button><button id="csv">Filtrelenenleri CSV indir</button></div><p class="legend">Sarı alanlar: kaynağında “belirlenemedi”, “tahmin” veya “varsayıldı” notu bulunan, kontrol gerektiren bilgiler. Sarı işaret kesin hata anlamına gelmez.</p><div class="table"><table><thead id="head"></thead><tbody id="body"></tbody></table></div><div class="tools"><button id="more" class="hidden" type="button">Devam et · 500 kayıt daha göster</button></div><p id="note"><small></small></p></div></section><p id="message" role="alert"></p><p><a href="./">Ana sayfa</a></p></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script><script>
 "use strict";
@@ -252,7 +253,18 @@ for(const missing of segmentList.filter(x=>x.shade==="Kontrol gerekli"&&!x.__dup
 const values=segmentList.filter(x=>!x.__duplicateOf);out["Materyal"]=values.map(s=>s.mat).join(" / ");out["Renk"]=values.map(s=>s.shade).join(" / ");if(rows.every(d=>String(d["Blok ID"]??"")==="0221202693532")){out["Materyal"]="PMMA";out["Renk"]="B1";}if(rows.every(d=>String(d["Blok ID"]??"")==="14052025194026")){out["Materyal"]="MULTİ ZRO";out["Renk"]="C2";}if(rows.length===1){const correction=blockCorrection(rows[0]);if(correction){out["Materyal"]=correction.material;out["Renk"]=correction.shade;if(correction.blockName){out["Blok adı (orijinal)"]=correction.blockName;out["Blok adı"]=correction.blockName;}}}formatJobSegments(out,values.map(s=>({...s,codes:[...s.parts],units:s.teeth.size||first["Üye sayısı"]||"Kontrol gerekli"})));out["Parça sayısı"]=values.reduce((n,s)=>n+s.parts.size,0);if(rows.some(d=>String(d["Blok ID"]??"").includes("1119202685746"))&&labFold(out["Hekim / Klinik"])==="qklinik"){out["Üye sayısı"]=out["Materyal"]+": 3";out["Hasta adı / kodu"]="Q Klinik";}out["Blok ID"]=[...blocks].join(", ");for(const field of ["CAM blok adı","Blok kalınlığı (mm)"])out[field]=[...new Set(rows.map(d=>d[field]).filter(Boolean))].join(" / ");out["Üretime gönderilme tarihi"]=[...dates].join(", ");out["Not"]=[...errors].join(" | ");out.__verifiedProvider=rows.every(d=>d.__verifiedProvider);return {row_data:out,jobKey,sortDate}})}
 
 let periodData=[],byMonth=false;
-function preparePeriods(items){
+// Metal STL stores daily totals in lab_excel_rows, row_number YYYYMMDD.
+// row_data contains only "Üretime gönderilme tarihi" (YYYY-MM-DD) and "Üye sayısı".
+async function fetchMetalDays(){
+ const days=[];
+ for(let from=0;;from+=500){
+  const {data,error}=await client.from("lab_excel_rows").select("row_data").eq("sheet_name","Metal STL").order("row_number",{ascending:true}).range(from,from+499);
+  if(error)throw error;
+  days.push(...data);
+  if(data.length<500)return days;
+ }
+}
+function preparePeriods(items,metalDays=[]){
  const seen=new Set();
  periodData=[];
  for(const {row_data:d} of items){
@@ -267,6 +279,11 @@ function preparePeriods(items){
   if(id)seen.add(id);
   periodData.push({date,kind,units});
  }
+ for(const {row_data:d} of metalDays){
+  if(!d||d["Üye sayısı"]==null||String(d["Üye sayısı"]).trim()==="")continue;
+  const date=productionDateValue(d),units=Number(d["Üye sayısı"]);
+  if(date!==null&&Number.isSafeInteger(units)&&units>=0)periodData.push({date,kind:"metal",units});
+ }
  $("production").hidden=!periodData.length;
  drawPeriods();
 }
@@ -278,7 +295,8 @@ function drawPeriods(){
   start.setDate(byMonth?1:start.getDate()-(start.getDay()+6)%7);
   const key=start.getTime();
   if(!buckets.has(key))buckets.set(key,{base:0,multi:0,multi2:0,other:0,wax:0});
-  buckets.get(key)[kind]+=units;
+  const group=buckets.get(key);
+  group[kind]=(group[kind]??0)+units;
  }
  const fmt=new Intl.DateTimeFormat("tr-TR",{year:"numeric",month:byMonth?"long":"short",day:byMonth?undefined:"numeric"});
  const body=$("periodRows");
@@ -289,12 +307,12 @@ function drawPeriods(){
   const z=b.base+b.multi+b.multi2+b.other;
   const row=body.insertRow();
   row.insertCell().textContent=byMonth?fmt.format(start):fmt.formatRange(start,end);
-  for(const value of [z,b.wax,z+b.wax,b.base,b.multi,b.multi2])row.insertCell().textContent=value.toLocaleString("tr-TR");
+  for(const value of [z,b.wax,b.metal??"—",z+b.wax+(b.metal??0),b.base,b.multi,b.multi2])row.insertCell().textContent=value.toLocaleString("tr-TR");
  }
  $("weekly").setAttribute("aria-pressed",String(!byMonth));
  $("monthly").setAttribute("aria-pressed",String(byMonth));
  $("periodTitle").textContent=byMonth?"Ay":"Hafta";
- $("periodInfo").textContent=(byMonth?"Takvim ayı":"Pazartesi – Pazar")+" · Üretime gönderilme tarihine göre net üye sayısı. Toplam yalnızca zirkon ve WAX içerir. Arama filtreleri özeti etkilemez.";
+ $("periodInfo").textContent=(byMonth?"Takvim ayı":"Pazartesi – Pazar")+" · Toplam = Zirkon + WAX + METAL. Metal üye sayısı günlük STL kayıtlarından gelir. “—” o dönemde metal kaydı olmadığını gösterir. Arama filtreleri özeti etkilemez.";
  body.parentElement.parentElement.scrollTop=0;
 }
 $("weekly").onclick=()=>{byMonth=false;drawPeriods()};
@@ -316,7 +334,10 @@ async function load(){
   const archiveIds=new Set(items.map(item=>String(item.row_data?.["İş ID"]||"").toLowerCase()));recent=recent.filter(item=>!archiveIds.has(item.row_data["İş ID"]));
   const live=sheet==="Tek tek işler"?recent:groupCam(recent);prepared=[...live,...prepared];all=[...recent,...all];cols=[...new Set([...cols,...camCols])];
  }
- if(sheet==="Birleştirilmiş işler"){if(!$("dashboard").classList.contains("hidden"))preparePeriods(all);const priority=["Hekim / Klinik","Hasta adı / kodu","Renk","Materyal","Parça sayısı","Üye sayısı","3Shape hesap ID","Blok ID","Diş kodu","CAM blok adı"];cols=[...priority,...cols.filter(c=>!priority.includes(c)&&c!=="Not"&&c!=="Hata"),"Not","Hata"]}
+ if(sheet==="Birleştirilmiş işler"){const metalDays=await fetchMetalDays();
+  if(sheet!==$("sheet").value||$("dashboard").classList.contains("hidden"))return;
+  preparePeriods(all,metalDays);
+  const priority=["Hekim / Klinik","Hasta adı / kodu","Renk","Materyal","Parça sayısı","Üye sayısı","3Shape hesap ID","Blok ID","Diş kodu","CAM blok adı"];cols=[...priority,...cols.filter(c=>!priority.includes(c)&&c!=="Not"&&c!=="Hata"),"Not","Hata"]}
  render();
 }
 function productionDateValue(row){
