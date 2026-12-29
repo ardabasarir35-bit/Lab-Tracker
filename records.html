@@ -23,10 +23,10 @@
 <div class="prodTop"><h2>Üretim özeti</h2><div role="group" aria-label="Dönem seçimi"><button id="weekly" type="button" aria-pressed="true">Haftalık</button><button type="button" id="monthly" aria-pressed="false">Aylık</button></div></div>
 <div class="prodScroll" tabindex="0" role="region" aria-label="Dönemlere göre üye sayıları"><table><thead><tr><th scope="col" id="periodTitle">Hafta</th><th scope="col">Zirkon</th><th scope="col">WAX</th><th scope="col">METAL</th><th scope="col">Toplam</th><th scope="col">Altyapı</th><th scope="col">Multi</th><th scope="col">2.0 Multi</th></tr></thead><tbody id="periodRows"></tbody></table></div>
 <small id="periodInfo"></small></section><div class="panel"><div class="tools"><select id="sheet" aria-label="Excel sayfası"><option value="Birleştirilmiş işler">Birleştirilmiş işler</option><option value="Hasta listesi">Hasta listesi</option><option value="Tek tek işler">Tek tek işler</option><option value="CAM otomatik">CAM otomatik (senkronize)</option><option value="Açıklamalar">Açıklamalar</option></select><select id="dateSort" aria-label="Tarihe göre sırala" title="Üretime gönderilme tarihine göre sırala"><option value="original">Orijinal sıralama</option><option value="newest" selected>Tarih: Yeniden eskiye</option><option value="oldest">Tarih: Eskiden yeniye</option></select><input id="search" type="search" placeholder="Genel arama…"><input id="clinicSearch" type="search" placeholder="Klinik / Hekim ara…"><input id="patientSearch" type="search" placeholder="Hasta ara…"><input id="shadeSearch" type="search" placeholder="Renk ara (A2)…"><input id="materialSearch" type="search" placeholder="Materyal ara…"><input id="toothSearch" type="search" placeholder="Diş numarası ara (11, 14)…"><button id="clearSearch" type="button">Aramaları temizle</button><button id="csv">Filtrelenenleri CSV indir</button></div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0">
-<strong id="modelCloud"></strong><button id="cloudRefresh">Ortak arşivi yenile</button><button id="camConnect">Projects klasörünü bağla</button><button id="camRefresh">Yeniden tara</button><button id="camOnce">Tek seferlik tara</button><button id="camForget">Klasörü unut</button>
-<label><input type="checkbox" id="camMissing" disabled style="width:auto"> Eksik CAM eşleşmeleri</label>
+<strong id="directStatus" role="status"></strong><button id="directRefresh">CAM bağlantısını kontrol et</button><strong id="modelCloud"></strong><button id="cloudRefresh">Ortak arşivi yenile</button><button id="camConnect">Projects klasörünü bağla</button><button id="camRefresh">Yeniden tara</button><button id="camOnce">Tek seferlik tara</button><button id="camForget">Klasörü unut</button>
+<label><input type="checkbox" id="camMissing" disabled style="width:auto"> Klasörde ve bulutta eksik</label>
 <select id="reviewFilter" aria-label="Kontrol gerekli alanlar"><option value="">Tüm işler</option><option value="all">Kontrol gerekli</option><option>Renk</option><option>Materyal</option><option>Diş kodu</option><option>Üye sayısı</option></select>
-</div><small id="camStatus" role="status">Klasör seçimi yalnızca yerel önizleme içindir. Ortak modeller otomatik açılır.</small>
+</div><small id="camStatus" role="status">CAM çevrimiçiyse 3B ile doğrudan açılır. Klasör seçimi isteğe bağlıdır.</small>
 <div id="camStats"></div><p id="reviewSummary" style="color:#ffcf87"></p><p class="legend">Sarı alanlar: kaynağında “belirlenemedi”, “tahmin” veya “varsayıldı” notu bulunan, kontrol gerektiren bilgiler. Sarı işaret kesin hata anlamına gelmez.</p><div class="table"><table><thead id="head"></thead><tbody id="body"></tbody></table></div><div class="tools"><button id="more" class="hidden" type="button">Devam et · 500 kayıt daha göster</button></div><p id="note"><small></small></p></div></section><p id="message" role="alert"></p><p><a href="./">Ana sayfa</a></p></main>
 <style>
 #mv{box-sizing:border-box;width:min(960px,96vw);max-height:94dvh;padding:16px;border-radius:16px;border:1px solid #465d76;color:#f1f7ff;background:#132135;overflow:auto;color-scheme:dark}
@@ -57,7 +57,7 @@
 <small id="mvScan"></small><img id="mvPng" hidden alt="CAM parça önizlemesi" style="max-width:100%;max-height:48dvh;margin:auto">
 <canvas id="mvCanvas" aria-label="3B STL önizleme"></canvas>
 <section><small>Sürükle ve döndür · Shift ile kaydır · Tekerlekle yakınlaştır · Ölçüm yaklaşık, 1 STL birimi 1 mm kabul edilir.</small></section>
-<small>Ortak modelleri CAM bilgisayarı gönderir. Buradan seçtiğin kopyalar yalnızca bu tarayıcıda saklanır ve ortak modele göre önceliklidir.</small>
+<small>Sırasıyla kayıtlı yerel kopya, CAM bilgisayarı, eski bulut kopyası ve açık klasör kontrol edilir. Doğrudan bağlantı için Tailscale açık olmalı.</small>
 </dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script><script>
 "use strict";
@@ -353,7 +353,7 @@ function drawPeriods(){
 }
 $("weekly").onclick=()=>{byMonth=false;drawPeriods()};
 $("monthly").onclick=()=>{byMonth=true;drawPeriods()};
-function show(logged){if(logged){modelViewer.restore();modelViewer.refreshCloud()}if(!logged){modelViewer.logout();preparePeriods([])}$("login").classList.toggle("hidden",logged);$("dashboard").classList.toggle("hidden",!logged)}
+function show(logged){if(logged){modelViewer.restore();modelViewer.refreshCloud();modelViewer.checkCam()}if(!logged){modelViewer.logout();preparePeriods([])}$("login").classList.toggle("hidden",logged);$("dashboard").classList.toggle("hidden",!logged)}
 function err(message){$("message").textContent=message||""}
 async function load(){
  err("");$("count").textContent="Kayıtlar yükleniyor…";const sheet=$("sheet").value;let items=[];
@@ -639,6 +639,7 @@ async function selectPart(){
  }catch{if(t!==ticket)return;key=null;warning="Yerel kayıt kullanılamıyor. "}
  if(t!==ticket)return;
  if(stored){$("mvRemove").disabled=false;return preview(stored,"Bu cihazda kayıtlı",true)}
+ const direct=await openDirect(row,t);if(t!==ticket||direct===true)return;if(direct)warning=direct;
  const shared=cloudFile(row);
  if(shared){
   try{await getShared(shared,t);return}
@@ -677,6 +678,57 @@ function readJobs(xml){
  if(!jobs.length||doc.querySelector("parsererror"))throw Error("Project.info");
  return Array.from(jobs,j=>[stem(j.querySelector("JobInfo > Unique_JobID")?.textContent),j.querySelector("ItemNumber")?.textContent.trim()]);
 }
+let directHost="",directSeq=0;
+const hostOK=h=>typeof h==="string"&&/^[a-z0-9-]{1,63}\.[a-z0-9-]{1,63}\.ts\.net$/.test(h);
+async function askCam(body){
+ const {data,error}=await client.functions.invoke("cam-direct",{body});
+ if(error||!data)throw Error("CAM izni alınamadı.");
+ return data;
+}
+async function camFetch(host,path,ticket,ms){
+ if(!hostOK(host))throw Error("CAM adresi geçersiz.");
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),ms);
+ try{
+  const r=await fetch("https://"+host+":8443/"+path,{
+   headers:ticket?{"X-Model-Ticket":ticket}:{},cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",signal:controller.signal
+  });
+  if(!r.ok)throw Error(r.status===404?"Bu blokta eşleşen tek model bulunamadı.":r.status===403?"CAM izin süresi doldu. Bilgisayar saatini kontrol et.":"CAM modeli okunamadı.");
+  if(path==="health")return (await r.text())==="LabCam-v1";
+  if(Number(r.headers.get("content-length"))>67108864)throw Error("Model 64 MB sınırını aşıyor.");
+  return await r.blob();
+ }finally{clearTimeout(timer)}
+}
+async function checkCam(){
+ const seq=++directSeq,label=$("directStatus");
+ label.textContent="CAM kontrol ediliyor…";
+ try{
+  const state=await askCam({action:"status"});
+  if(seq!==directSeq)return;
+  directHost=hostOK(state.host)?state.host:"";
+  if(!directHost){label.textContent="CAM bilgisayarı bağlı değil";return}
+  const ok=await camFetch(directHost,"health","",5000);
+  if(seq===directSeq)label.textContent=ok?"CAM çevrimiçi":"CAM yanıtı geçersiz";
+ }catch{if(seq===directSeq)label.textContent=directHost?"CAM erişilemiyor · Tailscale bağlantısını kontrol et":"CAM erişimi yok"}
+}
+$("directRefresh").onclick=checkCam;
+async function openDirect(row,t){
+ const id=stem(row["İş ID"]||row.job_id),block=String(row["Blok ID"]||"").trim();
+ if(!directHost||!/^[a-f0-9-]{36}$/.test(id)||!/^\d{1,32}$/.test(block))return "";
+ info.textContent="CAM bilgisayarından alınıyor…";
+ try{
+  const grant=await askCam({action:"ticket",id,block});
+  if(t!==ticket)return true;
+  if(!grant.ticket||!hostOK(grant.host))return "CAM iş ve blok eşleşmesi doğrulanamadı. ";
+  const f=await camFetch(grant.host,"model",grant.ticket,30000);
+  if(t!==ticket)return true;
+  await preview(new File([f],"Job.stl"),"CAM bilgisayarı · "+block,true);
+  return true;
+ }catch(e){
+  if(t!==ticket)return true;
+  return (e.name==="AbortError"||e.name==="TypeError"?"CAM bilgisayarına ulaşılamadı. Tailscale bağlantısını kontrol et.":e.message)+" ";
+ }
+}
+
 let remote=new Map(),remoteToken=0;
 function cloudFile(row){
  const record=remote.get(stem(row?.["İş ID"]||row?.job_id));
@@ -695,7 +747,7 @@ async function refreshCloud(){
    if(data.length<500)break;
   }
   remote=entries;
-  label.textContent="Ortak 3B arşivi · "+entries.size+" model · "+(bytes/1e6).toFixed(1)+" / 900 MB"+(bytes>870000000?" · Sınıra yaklaşıldı":"");
+  label.textContent="Bulut kopyaları · "+entries.size+" model · "+(bytes/1e6).toFixed(1)+" / 900 MB"+(bytes>870000000?" · Sınıra yaklaşıldı":"");
   if(prepared.length&&!$("dashboard").classList.contains("hidden"))render();
  }catch{if(seq===remoteToken)label.textContent="Ortak arşiv kontrol edilemedi."}
 }
@@ -738,7 +790,7 @@ function summary(){
   const {hits,total}=coverage(r);
   if(hits===total)full++;else if(hits)some++;
  }
- $("camStats").textContent="Bu listede CAM eşleşmesi · "+full+" tam · "+some+" kısmi · "+(prepared.length-full-some)+" eşleşmedi";
+ $("camStats").textContent="Klasör ve bulut eşleşmeleri (doğrudan CAM hariç) · "+full+" tam · "+some+" kısmi · "+(prepared.length-full-some)+" eşleşmedi";
 }
 async function restore(){
  const token=++epoch,version=scanVersion;
@@ -859,7 +911,7 @@ $("mvDownload").onclick=()=>{
 $("mvClose").onclick=()=>dialog.close();
 function clear(){ticket++;rows=[];key=null;clearModel();part.replaceChildren();info.textContent=$("mvTitle").textContent=""}
 dialog.onclose=clear;
-return {open,restore,refreshCloud,summary,coverage,ready:()=>scanned||remote.size>0,logout(){remoteToken++;remote.clear();$("modelCloud").textContent="";epoch++;directory=null;if(dialog.open)dialog.close();clear();forgetFolder();owner=null}};
+return {open,restore,refreshCloud,checkCam,summary,coverage,ready:()=>scanned||remote.size>0,logout(){directSeq++;directHost="";$("directStatus").textContent="";remoteToken++;remote.clear();$("modelCloud").textContent="";epoch++;directory=null;if(dialog.open)dialog.close();clear();forgetFolder();owner=null}};
 })();
 function modelCell(r){
  const cell=document.createElement("td"),button=document.createElement("button");
