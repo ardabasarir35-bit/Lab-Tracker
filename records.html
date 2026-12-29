@@ -23,6 +23,36 @@
 <div class="prodTop"><h2>Üretim özeti</h2><div role="group" aria-label="Dönem seçimi"><button id="weekly" type="button" aria-pressed="true">Haftalık</button><button type="button" id="monthly" aria-pressed="false">Aylık</button></div></div>
 <div class="prodScroll" tabindex="0" role="region" aria-label="Dönemlere göre üye sayıları"><table><thead><tr><th scope="col" id="periodTitle">Hafta</th><th scope="col">Zirkon</th><th scope="col">WAX</th><th scope="col">METAL</th><th scope="col">Toplam</th><th scope="col">Altyapı</th><th scope="col">Multi</th><th scope="col">2.0 Multi</th></tr></thead><tbody id="periodRows"></tbody></table></div>
 <small id="periodInfo"></small></section><div class="panel"><div class="tools"><select id="sheet" aria-label="Excel sayfası"><option value="Birleştirilmiş işler">Birleştirilmiş işler</option><option value="Hasta listesi">Hasta listesi</option><option value="Tek tek işler">Tek tek işler</option><option value="CAM otomatik">CAM otomatik (senkronize)</option><option value="Açıklamalar">Açıklamalar</option></select><select id="dateSort" aria-label="Tarihe göre sırala" title="Üretime gönderilme tarihine göre sırala"><option value="original">Orijinal sıralama</option><option value="newest" selected>Tarih: Yeniden eskiye</option><option value="oldest">Tarih: Eskiden yeniye</option></select><input id="search" type="search" placeholder="Genel arama…"><input id="clinicSearch" type="search" placeholder="Klinik / Hekim ara…"><input id="patientSearch" type="search" placeholder="Hasta ara…"><input id="shadeSearch" type="search" placeholder="Renk ara (A2)…"><input id="materialSearch" type="search" placeholder="Materyal ara…"><input id="toothSearch" type="search" placeholder="Diş numarası ara (11, 14)…"><button id="clearSearch" type="button">Aramaları temizle</button><button id="csv">Filtrelenenleri CSV indir</button></div><p class="legend">Sarı alanlar: kaynağında “belirlenemedi”, “tahmin” veya “varsayıldı” notu bulunan, kontrol gerektiren bilgiler. Sarı işaret kesin hata anlamına gelmez.</p><div class="table"><table><thead id="head"></thead><tbody id="body"></tbody></table></div><div class="tools"><button id="more" class="hidden" type="button">Devam et · 500 kayıt daha göster</button></div><p id="note"><small></small></p></div></section><p id="message" role="alert"></p><p><a href="./">Ana sayfa</a></p></main>
+<style>
+#mv{box-sizing:border-box;width:min(960px,96vw);max-height:94dvh;padding:16px;border-radius:16px;border:1px solid #465d76;color:#f1f7ff;background:#132135;overflow:auto;color-scheme:dark}
+#mv::backdrop{background:#040b16cf}
+#mv section{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin:8px 0;padding:0;background:none;border:none}
+#mv b,#mv select{flex:1;min-width:0;overflow-wrap:anywhere}
+#mv select{max-width:100%}
+#mv small,#mvInfo{color:#b9cde4;font-size:13px;overflow-wrap:anywhere}
+#mv canvas{display:block;background:radial-gradient(ellipse,#294059,#091321);width:100%;height:clamp(220px,48dvh,560px);touch-action:none;cursor:grab;border-radius:10px}
+#mv button,.mvOpen{font-size:13px;padding:7px 10px;width:auto}
+#mv button{background:#20354b}
+#mv button[aria-pressed=true],#mv #mvSave{background:#167965}
+#mv input[type=range]{width:110px;accent-color:#5ce0bf;padding:0}
+#mv output{color:#7cf6d4}
+#mv input[hidden]{display:none}
+</style>
+<dialog id="mv" aria-labelledby="mvTitle">
+<section><b id="mvTitle"></b><button id="mvClose">Kapat ×</button></section>
+<section><label for="mvPart">Parça</label><select id="mvPart"></select></section>
+<section><button id="mvChoose">STL seç</button><button id="mvFolder">Klasör tara</button>
+<input hidden type="file" id="mvFile" accept=".stl"><input hidden id="mvDir" type="file" webkitdirectory multiple>
+<button id="mvSave">Bu cihazda kaydet</button><button id="mvRemove">Bağı kaldır</button><button id="mvDownload">STL indir</button></section>
+<div role="status" id="mvInfo"></div>
+<section><button data-pose="0">Üst</button><button data-pose="1">Alt</button><button data-pose="2">Yan</button><button data-pose="3">Sıfırla</button>
+<button id="mvMinus" aria-label="Uzaklaştır">−</button><button id="mvPlus" aria-label="Yaklaştır">+</button>
+<label>Kesit <input type="range" min="-100" max="100" id="mvCut" value="100"></label>
+<button id="mvMeasure" aria-pressed="false">Ölç</button><output id="mvDistance"></output></section>
+<canvas id="mvCanvas" aria-label="3B STL önizleme"></canvas>
+<section><small>Sürükle ve döndür · Shift ile kaydır · Tekerlekle yakınlaştır · Ölçüm yaklaşık, 1 STL birimi 1 mm kabul edilir.</small></section>
+<small>Dosyalar sunucuya gönderilmez. Kaydedilen kopyalar bu tarayıcıda kalır. Site verilerini silersen kopyalar da silinir.</small>
+</dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script><script>
 "use strict";
 const client=window.supabase?.createClient("https://jbirsptisrbfrnbzcuze.supabase.co","sb_publishable_jDD5FrvRdwqp4RaHv0gevw_LSIizbcT",{auth:{persistSession:true,autoRefreshToken:true}});
@@ -234,7 +264,7 @@ function groupCam(items){
   for(const field of ["Blok ID","CAM blok adı","Blok kalınlığı (mm)","3Shape hesap ID","İş türü","Not"])out[field]=[...new Set(rows.map(d=>d[field]).filter(Boolean))].join(" / ");
   out["Blok ID"]=[...new Set(rows.map(d=>d["Blok ID"]).filter(Boolean))].join(", ");
   out["Üretime gönderilme tarihi"]=rows.map(d=>d["Üretime gönderilme tarihi"]).sort().at(-1);
-  return {row_data:out,jobKey,sortDate};
+  return {row_data:out,jobKey,sortDate,modelRows:rows};
  });
 }
 async function fetchCam(recentOnly){let jobs=[];for(let from=0;;from+=500){let q=client.from("cam_sync_jobs").select("job_id,block_id,patient,clinic,original_clinic,filename,created_at,parts,source_file,verified_details,is_test").order("job_id",{ascending:true});if(recentOnly)q=q.gt("created_at","2026-12-11 15:37:29");const {data,error}=await q.range(from,from+499);if(error)throw error;jobs.push(...data);if(data.length<500)break}return jobs.filter(camIncluded).sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at))).map(camSyncRow)}
@@ -250,7 +280,7 @@ for(const missing of segmentList.filter(x=>x.shade==="Kontrol gerekli"&&!x.__dup
  const known=segmentList.filter(x=>x!==missing&&x.mat===missing.mat&&validShades.has(x.shade)&&x.parts.size===missing.parts.size&&[...x.parts].every(p=>missing.parts.has(p))&&x.teeth.size===missing.teeth.size&&[...x.teeth].every(t=>missing.teeth.has(t)));
  if(known.length===1)missing.__duplicateOf=known[0];
 }
-const values=segmentList.filter(x=>!x.__duplicateOf);out["Materyal"]=values.map(s=>s.mat).join(" / ");out["Renk"]=values.map(s=>s.shade).join(" / ");if(rows.every(d=>String(d["Blok ID"]??"")==="0221202693532")){out["Materyal"]="PMMA";out["Renk"]="B1";}if(rows.every(d=>String(d["Blok ID"]??"")==="14052025194026")){out["Materyal"]="MULTİ ZRO";out["Renk"]="C2";}if(rows.length===1){const correction=blockCorrection(rows[0]);if(correction){out["Materyal"]=correction.material;out["Renk"]=correction.shade;if(correction.blockName){out["Blok adı (orijinal)"]=correction.blockName;out["Blok adı"]=correction.blockName;}}}formatJobSegments(out,values.map(s=>({...s,codes:[...s.parts],units:s.teeth.size||first["Üye sayısı"]||"Kontrol gerekli"})));out["Parça sayısı"]=values.reduce((n,s)=>n+s.parts.size,0);if(rows.some(d=>String(d["Blok ID"]??"").includes("1119202685746"))&&labFold(out["Hekim / Klinik"])==="qklinik"){out["Üye sayısı"]=out["Materyal"]+": 3";out["Hasta adı / kodu"]="Q Klinik";}out["Blok ID"]=[...blocks].join(", ");for(const field of ["CAM blok adı","Blok kalınlığı (mm)"])out[field]=[...new Set(rows.map(d=>d[field]).filter(Boolean))].join(" / ");out["Üretime gönderilme tarihi"]=[...dates].join(", ");out["Not"]=[...errors].join(" | ");out.__verifiedProvider=rows.every(d=>d.__verifiedProvider);return {row_data:out,jobKey,sortDate}})}
+const values=segmentList.filter(x=>!x.__duplicateOf);out["Materyal"]=values.map(s=>s.mat).join(" / ");out["Renk"]=values.map(s=>s.shade).join(" / ");if(rows.every(d=>String(d["Blok ID"]??"")==="0221202693532")){out["Materyal"]="PMMA";out["Renk"]="B1";}if(rows.every(d=>String(d["Blok ID"]??"")==="14052025194026")){out["Materyal"]="MULTİ ZRO";out["Renk"]="C2";}if(rows.length===1){const correction=blockCorrection(rows[0]);if(correction){out["Materyal"]=correction.material;out["Renk"]=correction.shade;if(correction.blockName){out["Blok adı (orijinal)"]=correction.blockName;out["Blok adı"]=correction.blockName;}}}formatJobSegments(out,values.map(s=>({...s,codes:[...s.parts],units:s.teeth.size||first["Üye sayısı"]||"Kontrol gerekli"})));out["Parça sayısı"]=values.reduce((n,s)=>n+s.parts.size,0);if(rows.some(d=>String(d["Blok ID"]??"").includes("1119202685746"))&&labFold(out["Hekim / Klinik"])==="qklinik"){out["Üye sayısı"]=out["Materyal"]+": 3";out["Hasta adı / kodu"]="Q Klinik";}out["Blok ID"]=[...blocks].join(", ");for(const field of ["CAM blok adı","Blok kalınlığı (mm)"])out[field]=[...new Set(rows.map(d=>d[field]).filter(Boolean))].join(" / ");out["Üretime gönderilme tarihi"]=[...dates].join(", ");out["Not"]=[...errors].join(" | ");out.__verifiedProvider=rows.every(d=>d.__verifiedProvider);return {row_data:out,jobKey,sortDate,modelRows:rows}})}
 
 let periodData=[],byMonth=false;
 // Metal STL stores daily totals in lab_excel_rows, row_number YYYYMMDD.
@@ -317,7 +347,7 @@ function drawPeriods(){
 }
 $("weekly").onclick=()=>{byMonth=false;drawPeriods()};
 $("monthly").onclick=()=>{byMonth=true;drawPeriods()};
-function show(logged){if(!logged)preparePeriods([]);$("login").classList.toggle("hidden",logged);$("dashboard").classList.toggle("hidden",!logged)}
+function show(logged){if(!logged){modelViewer.logout();preparePeriods([])}$("login").classList.toggle("hidden",logged);$("dashboard").classList.toggle("hidden",!logged)}
 function err(message){$("message").textContent=message||""}
 async function load(){
  err("");$("count").textContent="Kayıtlar yükleniyor…";const sheet=$("sheet").value;let items=[];
@@ -352,12 +382,12 @@ function productionDateValue(row){
  }).filter(v=>v!==null);
  return dates.length?Math.max(...dates):null;
 }
-function render(){const norm=v=>normalizePersonSpacing(v).toLocaleLowerCase("tr-TR");let query=norm($("search").value);const clinic=norm($("clinicSearch").value),patient=norm($("patientSearch").value),shade=norm($("shadeSearch").value),material=norm($("materialSearch").value),tooth=norm($("toothSearch").value);filtered=prepared.filter(r=>{const d=r.row_data||{};const names=[d["Hekim / Klinik"],d["Hasta adı / kodu"],d["Ham hasta"],d["Ham hekim"]].map(v=>String(v??"").toLocaleLowerCase("tr-TR"));if(names.some(v=>v.includes("fatih adaş")||v.includes("fatih adas")))return false;if($("sheet").value==="Birleştirilmiş işler"){const unknown=v=>{const s=String(v??"").trim().toLocaleLowerCase("tr-TR");return !s||/^(belirlenemedi|bilinmiyor|bilinmeyen|belli değil|tespit edilemedi|yok|boş|unknown|undefined|null|n\/a|na|\?|[-–—])$/.test(s)};if(!d.__cam&&unknown(d["Hekim / Klinik"]))return false;}if(clinic&&!norm(d["Hekim / Klinik"]??d["Hekim"]).includes(clinic))return false;if(patient&&!norm(d["Hasta adı / kodu"]??d["Hasta"]).includes(patient))return false;if(shade&&!norm(d["Renk"]).includes(shade))return false;if(material&&!norm(displayValue(d,"Materyal")).includes(material))return false;if(tooth){const codes=norm(d["Diş kodu"]??d["Diş numarası"]??d["Diş no"]);const parts=tooth.split(/[\s,;]+/).filter(Boolean);if(!parts.every(p=>codes.includes(p)))return false;}return !query||Object.entries(d).filter(([k])=>!HIDDEN.has(k)).some(([,v])=>norm(v).includes(query))});const sort=$("dateSort").value;if(sort!=="original"){filtered.sort((a,b)=>{const x=a.sortDate??productionDateValue(a.row_data||{}),y=b.sortDate??productionDateValue(b.row_data||{});if(x===null)return y===null?0:1;if(y===null)return -1;return sort==="newest"?y-x:x-y;});}$("count").textContent=$("sheet").value==="Birleştirilmiş işler"?("Birleştirilmiş işler · "+jobCount(filtered).toLocaleString("tr-TR")+" iş grubu"+" · "+all.length.toLocaleString("tr-TR")+" kaynak satırı"):($("sheet").value+" · "+filtered.length.toLocaleString("tr-TR")+" / "+prepared.length.toLocaleString("tr-TR")+" kayıt");let h=$("head"),b=$("body");h.replaceChildren();b.replaceChildren();shown=0;let tr=document.createElement("tr");for(let c of cols){let th=document.createElement("th");th.textContent=c;tr.append(th)}h.append(tr);appendMore()}
+function render(){const norm=v=>normalizePersonSpacing(v).toLocaleLowerCase("tr-TR");let query=norm($("search").value);const clinic=norm($("clinicSearch").value),patient=norm($("patientSearch").value),shade=norm($("shadeSearch").value),material=norm($("materialSearch").value),tooth=norm($("toothSearch").value);filtered=prepared.filter(r=>{const d=r.row_data||{};const names=[d["Hekim / Klinik"],d["Hasta adı / kodu"],d["Ham hasta"],d["Ham hekim"]].map(v=>String(v??"").toLocaleLowerCase("tr-TR"));if(names.some(v=>v.includes("fatih adaş")||v.includes("fatih adas")))return false;if($("sheet").value==="Birleştirilmiş işler"){const unknown=v=>{const s=String(v??"").trim().toLocaleLowerCase("tr-TR");return !s||/^(belirlenemedi|bilinmiyor|bilinmeyen|belli değil|tespit edilemedi|yok|boş|unknown|undefined|null|n\/a|na|\?|[-–—])$/.test(s)};if(!d.__cam&&unknown(d["Hekim / Klinik"]))return false;}if(clinic&&!norm(d["Hekim / Klinik"]??d["Hekim"]).includes(clinic))return false;if(patient&&!norm(d["Hasta adı / kodu"]??d["Hasta"]).includes(patient))return false;if(shade&&!norm(d["Renk"]).includes(shade))return false;if(material&&!norm(displayValue(d,"Materyal")).includes(material))return false;if(tooth){const codes=norm(d["Diş kodu"]??d["Diş numarası"]??d["Diş no"]);const parts=tooth.split(/[\s,;]+/).filter(Boolean);if(!parts.every(p=>codes.includes(p)))return false;}return !query||Object.entries(d).filter(([k])=>!HIDDEN.has(k)).some(([,v])=>norm(v).includes(query))});const sort=$("dateSort").value;if(sort!=="original"){filtered.sort((a,b)=>{const x=a.sortDate??productionDateValue(a.row_data||{}),y=b.sortDate??productionDateValue(b.row_data||{});if(x===null)return y===null?0:1;if(y===null)return -1;return sort==="newest"?y-x:x-y;});}$("count").textContent=$("sheet").value==="Birleştirilmiş işler"?("Birleştirilmiş işler · "+jobCount(filtered).toLocaleString("tr-TR")+" iş grubu"+" · "+all.length.toLocaleString("tr-TR")+" kaynak satırı"):($("sheet").value+" · "+filtered.length.toLocaleString("tr-TR")+" / "+prepared.length.toLocaleString("tr-TR")+" kayıt");let h=$("head"),b=$("body");h.replaceChildren();b.replaceChildren();shown=0;let tr=document.createElement("tr");if($("sheet").value!=="Açıklamalar"){const col=document.createElement("th");col.textContent="Model";tr.append(col)}for(let c of cols){let th=document.createElement("th");th.textContent=c;tr.append(th)}h.append(tr);appendMore()}
 function productionDateLabel(raw){
  const dates=String(raw??"").split(/\s*[,;]\s*/).map(v=>v.trim().replace(/^(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[./]\d{1,2}[./]\d{4})(?:T|\s+)\d{1,2}:\d{2}.*$/,"$1")).filter(Boolean);
  return [...new Set(dates)].join(", ");
 }
-function appendMore(){const b=$("body");let frag=document.createDocumentFragment();for(let r of filtered.slice(shown,shown+PAGE_SIZE)){let tr=document.createElement("tr");for(let c of cols){let td=document.createElement("td");td.textContent=c==="Üretime gönderilme tarihi"?productionDateLabel(r.row_data?.[c]):c==="Not"&&$("sheet").value==="Birleştirilmiş işler"?"":c==="Hata"&&$("sheet").value==="Birleştirilmiş işler"?sourceError(r.row_data||{}):["Hekim / Klinik","Hasta adı / kodu"].includes(c)?String(r.row_data?.[c]??"").toLocaleUpperCase("tr-TR"):String(displayValue(r.row_data||{},c));if(uncertainty(r.row_data||{},c)){td.classList.add("warn");td.title="Kontrol gerekli: "+String(r.row_data?.["Not"]??"Belirlenemedi")}tr.append(td)}frag.append(tr)}b.append(frag);shown=Math.min(shown+PAGE_SIZE,filtered.length);$("more").classList.toggle("hidden",shown>=filtered.length);$("note").textContent=shown.toLocaleString("tr-TR")+" / "+filtered.length.toLocaleString("tr-TR")+" kayıt gösteriliyor."}
+function appendMore(){const b=$("body");let frag=document.createDocumentFragment();for(let r of filtered.slice(shown,shown+PAGE_SIZE)){let tr=document.createElement("tr");if($("sheet").value!=="Açıklamalar"){tr.append(modelCell(r))}for(let c of cols){let td=document.createElement("td");td.textContent=c==="Üretime gönderilme tarihi"?productionDateLabel(r.row_data?.[c]):c==="Not"&&$("sheet").value==="Birleştirilmiş işler"?"":c==="Hata"&&$("sheet").value==="Birleştirilmiş işler"?sourceError(r.row_data||{}):["Hekim / Klinik","Hasta adı / kodu"].includes(c)?String(r.row_data?.[c]??"").toLocaleUpperCase("tr-TR"):String(displayValue(r.row_data||{},c));if(uncertainty(r.row_data||{},c)){td.classList.add("warn");td.title="Kontrol gerekli: "+String(r.row_data?.["Not"]??"Belirlenemedi")}tr.append(td)}frag.append(tr)}b.append(frag);shown=Math.min(shown+PAGE_SIZE,filtered.length);$("more").classList.toggle("hidden",shown>=filtered.length);$("note").textContent=shown.toLocaleString("tr-TR")+" / "+filtered.length.toLocaleString("tr-TR")+" kayıt gösteriliyor."}
 async function start(){if(!client){err("Bağlantı kütüphanesi yüklenemedi.");return}const {data:{session},error}=await client.auth.getSession();if(error)err(error.message);show(!!session);if(session)try{await load()}catch(e){err("Kayıtlar okunamadı: "+e.message)}}
 $("form").addEventListener("submit",async e=>{e.preventDefault();err("");const btn=e.target.querySelector("button");btn.disabled=true;const {error}=await client.auth.signInWithPassword({email:$("email").value.trim(),password:$("password").value});$("password").value="";btn.disabled=false;if(error){err("Giriş başarısız: "+error.message);return}show(true);try{await load()}catch(e){err("Kayıtlar okunamadı: "+e.message)}});
 $("more").addEventListener("click",appendMore);
@@ -365,5 +395,226 @@ $("dateSort").addEventListener("change",render);
 $("sheet").addEventListener("change",()=>{ for(const id of ["search","clinicSearch","patientSearch","shadeSearch","materialSearch","toothSearch"])$(id).value="";load().catch(e=>err(e.message))});for(const id of ["search","clinicSearch","patientSearch","shadeSearch","materialSearch","toothSearch"])$(id).addEventListener("input",()=>{clearTimeout(searchTimer);searchTimer=setTimeout(render,180)});$("clearSearch").addEventListener("click",()=>{for(const id of ["search","clinicSearch","patientSearch","shadeSearch","materialSearch","toothSearch"])$(id).value="";render()});
 $("logout").addEventListener("click",async()=>{await client.auth.signOut();all=[];prepared=[];show(false);err("")});
 $("csv").addEventListener("click",()=>{const safe=x=>{let s=String(x??"");if(/^[=+@\-\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};let text="\uFEFF"+[cols,...filtered.map(r=>cols.map(c=>c==="Hata"?sourceError(r.row_data||{}):c==="Not"&&$("sheet").value==="Birleştirilmiş işler"?"":displayValue(r.row_data||{},c)))].map(r=>r.map(safe).join(";")).join("\r\n");let url=URL.createObjectURL(new Blob([text],{type:"text/csv;charset=utf-8"}));let a=document.createElement("a");a.href=url;a.download="lab-tracker-"+$("sheet").value+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)});
+// STL coordinates are interpreted in millimetres. No remote processing.
+function parseSTL(buf){
+ const invalid=()=>{throw Error("Geçersiz veya eksik STL dosyası.")};
+ const dv=new DataView(buf),n=buf.byteLength>=84?dv.getUint32(80,true):0;
+ let v;
+ if(n>0&&84+50*n===buf.byteLength){
+  v=new Float32Array(n*9);
+  for(let i=0,j=96;i<v.length;i+=9,j+=50)for(let k=0;k<9;k++)v[i+k]=dv.getFloat32(j+k*4,true);
+ }else{
+  const str=new TextDecoder().decode(buf);
+  if(!/^\s*solid\b/i.test(str)||!/\bendsolid\b/i.test(str))invalid();
+  const vertex=/\bvertex\s+(\S+)\s+(\S+)\s+(\S+)/gi;
+  let count=0;
+  while(vertex.exec(str))count++;
+  if(!count||count%3)invalid();
+  v=new Float32Array(count*3);
+  let i=0;
+  for(const m of str.matchAll(vertex))for(let k=1;k<=3;k++)v[i++]=Number(m[k]);
+ }
+ const lo=[Infinity,Infinity,Infinity],hi=lo.map(x=>-x);
+ for(let i=0;i<v.length;i++){
+  const k=i%3,x=v[i];if(!Number.isFinite(x))invalid();
+  if(x<lo[k])lo[k]=x;if(x>hi[k])hi[k]=x;
+ }
+ const size=hi.map((x,i)=>x-lo[i]),mid=lo.map((x,i)=>x+size[i]/2);
+ const diameter=Math.hypot(...size);
+ if(diameter<1e-6||diameter>1e6)invalid();
+ for(let i=0;i<v.length;i++)v[i]-=mid[i%3];
+ return {v,size,diameter};
+}
+// Orthographic software renderer. Retain the depth map for surface picking.
+function raster(mesh,w,h,view,rgba){
+ const {v,diameter}=mesh,{pitch,yaw,zoom,cut}=view;
+ const a=Math.cos(yaw),b=Math.sin(yaw),c=Math.cos(pitch),d=Math.sin(pitch);
+ const mx=w/2+view.x*w,my=h/2+view.y*h,s=.94*Math.min(w,h)*zoom/diameter;
+ const zbuf=new Float32Array(w*h).fill(-Infinity),plane=cut*diameter/200;
+ const R=[a,0,b,b*d,-c,-a*d,-b*c,-d,a*c];
+ function project([x,y,z]){
+  return [mx+s*(R[0]*x+R[2]*z),my+s*(R[3]*x+R[4]*y+R[5]*z)];
+ }
+ function pick(x,y){
+  x=Math.floor(x);y=Math.floor(y);
+  if(x<0||x>=w||y<0||y>=h)return;
+  const z=zbuf[y*w+x];if(!Number.isFinite(z))return;
+  const X=(x+.5-mx)/s,Y=(y+.5-my)/s;
+  return [0,1,2].map(k=>R[k]*X+R[k+3]*Y+R[k+6]*z);
+ }
+ const p=new Float64Array(9);
+ for(let i=0;i<v.length;i+=9){
+  for(let k=0;k<9;k+=3){
+   const x=v[i+k],y=v[i+k+1],z=v[i+k+2];
+   p[k]=mx+s*(a*x+b*z);p[k+1]=my+s*(b*d*x-c*y-a*d*z);p[k+2]=-b*c*x-d*y+a*c*z;
+  }
+  const x=p[0],y=p[1],z=p[2],u=p[3]-x,t=p[4]-y,r=p[6]-x,q=p[7]-y,D=u*q-t*r;
+  if(Math.abs(D)<1e-9)continue;
+  const x0=Math.max(0,Math.ceil(Math.min(x,p[3],p[6])-.5)),x1=Math.min(w-1,Math.floor(Math.max(x,p[3],p[6])-.5));
+  const y0=Math.max(0,Math.ceil(Math.min(y,p[4],p[7])-.5)),y1=Math.min(h-1,Math.floor(Math.max(y,p[4],p[7])-.5));
+  if(x0>x1||y0>y1)continue;
+  const dz=p[5]-z,ez=p[8]-z,nx=s*(t*ez-dz*q)/D,ny=s*(dz*r-u*ez)/D;
+  const inv=1/Math.sqrt(1+nx*nx+ny*ny);
+  const light=55+150*Math.max(0,(.82-.36*nx-.45*ny)*inv)+36*inv;
+  for(let Y=y0;Y<=y1;Y++)for(let X=x0;X<=x1;X++){
+   const A=((X+.5-x)*q-(Y+.5-y)*r)/D,B=((Y+.5-y)*u-(X+.5-x)*t)/D;
+   if(A< -1e-8||B< -1e-8||A+B>1.00000001)continue;
+   const depth=z+A*dz+B*ez,j=Y*w+X;
+   if(depth>plane||depth<=zbuf[j])continue;
+   zbuf[j]=depth;
+   rgba[4*j]=light*.93;rgba[4*j+1]=light;rgba[4*j+2]=light*1.04;rgba[4*j+3]=255;
+  }
+ }
+ return {pick,project};
+}
+
+
+const modelViewer=(()=>{
+const dialog=$("mv"),canvas=$("mvCanvas"),ctx=canvas.getContext("2d"),info=$("mvInfo"),part=$("mvPart");
+let rows=[],folder=new Map(),ticket=0,key,mesh,file,frame,view,drag,points=[],measuring=false,dirty=false,owner;
+function reset(pose=3){
+ view={yaw:[0,0,Math.PI/2,-.35][pose],pitch:[0,Math.PI,0,.42][pose],x:0,y:0,zoom:1,cut:100};
+ $("mvCut").value=100;measure(false);
+}
+function measure(on){
+ measuring=on;points=[];$("mvMeasure").setAttribute("aria-pressed",String(on));
+ canvas.style.cursor=on?"crosshair":"grab";
+ $("mvDistance").textContent=on?"İki nokta seç":"";
+ draw();
+}
+function draw(){
+ if(dirty)return;
+ dirty=true;
+ requestAnimationFrame(()=>{
+  dirty=false;if(!dialog.open||!mesh)return;
+  const scale=Math.min(devicePixelRatio||1,(drag?560:1150)/canvas.clientWidth,760/canvas.clientHeight);
+  const w=canvas.width=Math.max(1,Math.round(canvas.clientWidth*scale)),h=canvas.height=Math.max(1,Math.round(canvas.clientHeight*scale));
+  const img=ctx.createImageData(w,h);frame=raster(mesh,w,h,view,img.data);ctx.putImageData(img,0,0);
+  ctx.strokeStyle=ctx.fillStyle="#ffb640";ctx.lineWidth=2;
+  ctx.beginPath();for(const point of points)ctx.lineTo(...frame.project(point));ctx.stroke();
+  for(const point of points){ctx.beginPath();ctx.arc(...frame.project(point),5,0,2*Math.PI);ctx.fill()}
+ });
+}
+window.addEventListener("resize",draw);
+function zoom(f){if(view){view.zoom=Math.min(20,Math.max(.2,view.zoom*f));draw()}}
+canvas.onwheel=e=>{e.preventDefault();zoom(e.deltaY<0?1.15:1/1.15)};
+$("mvPlus").onclick=()=>zoom(1.3);$("mvMinus").onclick=()=>zoom(1/1.3);
+dialog.querySelectorAll("[data-pose]").forEach(b=>b.onclick=()=>reset(+b.dataset.pose));
+$("mvCut").oninput=e=>{view.cut=+e.target.value;draw()};
+$("mvMeasure").onclick=()=>measure(!measuring);
+canvas.onpointerdown=e=>{
+ if(!frame||drag)return;
+ canvas.setPointerCapture(e.pointerId);drag={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};
+};
+canvas.onpointermove=e=>{
+ if(!drag||drag.id!==e.pointerId)return;
+ const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+ if(!drag.moved&&Math.hypot(dx,dy)<3)return;
+ drag.moved=true;drag.x=e.clientX;drag.y=e.clientY;
+ if(e.shiftKey){view.x+=dx/canvas.clientWidth;view.y+=dy/canvas.clientHeight}
+ else{view.yaw+=dx*.012;view.pitch+=dy*.012}
+ draw();
+};
+canvas.onpointerup=e=>{
+ if(!drag||drag.id!==e.pointerId)return;
+ if(!drag.moved&&measuring&&frame){
+  const r=canvas.getBoundingClientRect(),p=frame.pick((e.clientX-r.left)*canvas.width/r.width,(e.clientY-r.top)*canvas.height/r.height);
+  if(p){
+   if(points.length===2)points=[];points.push(p);
+   $("mvDistance").textContent=points.length===1?"İkinci noktayı seç":"≈ "+Math.hypot(...p.map((x,i)=>x-points[0][i])).toFixed(2)+" mm";
+  }
+ }
+ drag=null;draw();
+};
+canvas.onlostpointercapture=()=>{drag=null;draw()};
+function localCopy(k,action="get",value){
+ return new Promise((resolve,reject)=>{
+  const req=indexedDB.open("LabTracker-STL",1);
+  req.onupgradeneeded=()=>req.result.createObjectStore("copies");
+  req.onerror=req.onblocked=()=>reject();
+  req.onsuccess=()=>{
+   const db=req.result;
+   const tx=db.transaction("copies",action==="get"?"readonly":"readwrite"),store=tx.objectStore("copies");
+   const result=action==="put"?store.put(value,k):store[action](k);
+   tx.oncomplete=()=>resolve(result.result);tx.onabort=()=>reject();db.close();
+  };
+ });
+}
+function clearModel(){
+ mesh=file=frame=drag=null;ctx.clearRect(0,0,canvas.width,canvas.height);
+ $("mvSave").disabled=$("mvDownload").disabled=true;reset();
+}
+async function preview(f,source,saved=false){
+ const t=++ticket;clearModel();info.textContent="STL okunuyor…";
+ try{
+  if(!/\.stl$/i.test(f.name)||f.size>64*1024*1024)throw Error("En fazla 64 MB boyutunda STL seç.");
+  const buf=await f.arrayBuffer();if(t!==ticket)return;
+  mesh=parseSTL(buf);file=f;draw();
+  info.textContent=source+" · "+f.name+" · "+mesh.size.map(x=>x.toFixed(1)).join(" × ")+" mm"+(key?"":" · İş kimliği yok, yalnızca önizleme");
+  $("mvSave").disabled=saved||!key;$("mvDownload").disabled=false;
+ }catch(e){if(t===ticket)info.textContent=e.message}
+}
+const stem=s=>String(s||"").split(/[\\/]/).pop().replace(/\.stl$/i,"").normalize("NFC").toLowerCase().trim();
+async function selectPart(){
+ const t=++ticket;clearModel();key=null;$("mvRemove").disabled=true;
+ const row=rows[part.selectedIndex];if(!row)return;
+ const id=String(row["İş ID"]||row.job_id||"").trim(),name=row["Orijinal dosya adı"]||row["Orijinal dosya"];
+ info.textContent="Model aranıyor…";
+ let stored,warning="";
+ if(id)try{
+  const session=await client.auth.getSession();if(t!==ticket)return;
+  const uid=session.data.session?.user?.id;
+  if(!uid)throw Error();
+  if(owner&&owner!==uid)folder.clear();owner=uid;
+  key=[uid,id];stored=await localCopy(key);
+ }catch{if(t!==ticket)return;key=null;warning="Yerel kayıt kullanılamıyor. "}
+ if(t!==ticket)return;
+ if(stored){$("mvRemove").disabled=false;return preview(stored,"Bu cihazda kayıtlı",true)}
+ const matches=folder.get(stem(id))||folder.get(stem(name))||[];
+ if(matches.length===1)return preview(matches[0],"Klasör önerisi · Kaydetmeden önce kontrol et");
+ info.textContent=warning+(matches.length>1?"Birden fazla eşleşme var. STL seç.":folder.size?"Eşleşme yok. STL seç.":"STL veya açılmış model klasörünü seç.")+(name?" · "+name:"");
+}
+function open(r){
+ rows=r.modelRows||[r.row_data];const d=r.row_data;
+ $("mvTitle").textContent=["3B",d["Hekim / Klinik"],d["Hasta adı / kodu"],d["Diş kodu"]].filter(Boolean).join(" · ");
+ part.replaceChildren(...rows.map((row,i)=>new Option([i+1,row["Materyal"],row["Diş kodu"],row["Blok ID"],row["Orijinal dosya adı"]].filter(Boolean).join(" · "),i)));
+ part.selectedIndex=0;dialog.showModal();selectPart();
+}
+part.onchange=selectPart;
+$("mvChoose").onclick=()=>$("mvFile").click();
+$("mvFolder").onclick=()=>$("mvDir").click();
+$("mvFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)preview(f,"Önizleme")};
+$("mvDir").onchange=e=>{
+ folder.clear();
+ for(const f of e.target.files)if(/\.stl$/i.test(f.name)){
+  const k=stem(f.name);if(!k)continue;
+  if(!folder.has(k))folder.set(k,[]);folder.get(k).push(f);
+ }
+ e.target.value="";selectPart();
+ if(!folder.size)info.textContent="Klasörde STL bulunamadı.";
+};
+async function change(remove){
+ if(!key||(!remove&&!file))return;
+ if(!confirm((remove?"Yerel kopya kaldırılsın mı?":"Bu parçanın yerel kopyası kaydedilsin mi? Önceki kopya varsa değişir.")+"\n"+$("mvTitle").textContent+"\n"+part.selectedOptions[0].textContent+(remove?"":"\n"+file.name)))return;
+ const t=ticket;
+ try{await localCopy(key,remove?"delete":"put",file);if(t===ticket)selectPart()}
+ catch{if(t===ticket)info.textContent="İşlem başarısız. Tarayıcı depolama iznini ve boş alanı kontrol et."}
+}
+$("mvRemove").onclick=()=>change(true);$("mvSave").onclick=()=>change(false);
+$("mvDownload").onclick=()=>{
+ if(!file)return;
+ const a=document.createElement("a");a.href=URL.createObjectURL(file);a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+};
+$("mvClose").onclick=()=>dialog.close();
+function clear(){ticket++;rows=[];key=null;clearModel();part.replaceChildren();info.textContent=$("mvTitle").textContent=""}
+dialog.onclose=clear;
+return {open,logout(){if(dialog.open)dialog.close();clear();folder.clear();owner=null}};
+})();
+function modelCell(r){
+ const cell=document.createElement("td"),button=document.createElement("button");
+ button.textContent="3B";button.title="STL modelini aç";button.className="mvOpen";
+ button.onclick=()=>modelViewer.open(r);cell.append(button);return cell;
+}
+
 start();
 </script></body></html>
