@@ -41,7 +41,7 @@
 <dialog id="mv" aria-labelledby="mvTitle">
 <section><b id="mvTitle"></b><button id="mvClose">Kapat ×</button></section>
 <section><label for="mvPart">Parça</label><select id="mvPart"></select></section>
-<section><button id="mvChoose">STL seç</button><button id="mvFolder">Klasör tara</button>
+<section><button id="mvChoose">STL seç</button><button id="mvFolder">CAM / klasör tara</button>
 <input hidden type="file" id="mvFile" accept=".stl"><input hidden id="mvDir" type="file" webkitdirectory multiple>
 <button id="mvSave">Bu cihazda kaydet</button><button id="mvRemove">Bağı kaldır</button><button id="mvDownload">STL indir</button></section>
 <div role="status" id="mvInfo"></div>
@@ -49,6 +49,7 @@
 <button id="mvMinus" aria-label="Uzaklaştır">−</button><button id="mvPlus" aria-label="Yaklaştır">+</button>
 <label>Kesit <input type="range" min="-100" max="100" id="mvCut" value="100"></label>
 <button id="mvMeasure" aria-pressed="false">Ölç</button><output id="mvDistance"></output></section>
+<small id="mvScan"></small><img id="mvPng" hidden alt="CAM parça önizlemesi" style="max-width:100%;max-height:48dvh;margin:auto">
 <canvas id="mvCanvas" aria-label="3B STL önizleme"></canvas>
 <section><small>Sürükle ve döndür · Shift ile kaydır · Tekerlekle yakınlaştır · Ölçüm yaklaşık, 1 STL birimi 1 mm kabul edilir.</small></section>
 <small>Dosyalar sunucuya gönderilmez. Kaydedilen kopyalar bu tarayıcıda kalır. Site verilerini silersen kopyalar da silinir.</small>
@@ -396,6 +397,24 @@ $("sheet").addEventListener("change",()=>{ for(const id of ["search","clinicSear
 $("logout").addEventListener("click",async()=>{await client.auth.signOut();all=[];prepared=[];show(false);err("")});
 $("csv").addEventListener("click",()=>{const safe=x=>{let s=String(x??"");if(/^[=+@\-\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};let text="\uFEFF"+[cols,...filtered.map(r=>cols.map(c=>c==="Hata"?sourceError(r.row_data||{}):c==="Not"&&$("sheet").value==="Birleştirilmiş işler"?"":displayValue(r.row_data||{},c)))].map(r=>r.map(safe).join(";")).join("\r\n");let url=URL.createObjectURL(new Blob([text],{type:"text/csv;charset=utf-8"}));let a=document.createElement("a");a.href=url;a.download="lab-tracker-"+$("sheet").value+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)});
 // STL coordinates are interpreted in millimetres. No remote processing.
+function dentalSTL(buf){
+ if(buf.byteLength<84||!new TextDecoder().decode(buf.slice(0,80)).startsWith("Dental Softworks Header File #TriInd #MatThk"))return null;
+ const src=new DataView(buf),count=src.getUint32(80,true);
+ if(!count||buf.byteLength!==84+count*42)return null;
+ const out=new ArrayBuffer(84+count*50),dst=new DataView(out);
+ new Uint8Array(out).set(new TextEncoder().encode("Lab Tracker STL - geometry only"));
+ dst.setUint32(80,count,true);
+ for(let i=0;i<count;i++){
+  const p=88+42*i,q=84+50*i;
+  const xyz=k=>src.getFloat32(p+k*4,true);
+  const a=xyz(3)-xyz(0),b=xyz(4)-xyz(1),c=xyz(5)-xyz(2);
+  const d=xyz(6)-xyz(0),e=xyz(7)-xyz(1),f=xyz(8)-xyz(2);
+  const x=b*f-c*e,y=c*d-a*f,z=a*e-b*d,len=Math.hypot(x,y,z)||1;
+  dst.setFloat32(q,x/len,true);dst.setFloat32(q+4,y/len,true);dst.setFloat32(q+8,z/len,true);
+  for(let k=0;k<36;k+=4)dst.setUint32(q+12+k,src.getUint32(p+k,true),true);
+ }
+ return out;
+}
 function parseSTL(buf){
  const invalid=()=>{throw Error("Geçersiz veya eksik STL dosyası.")};
  const dv=new DataView(buf),n=buf.byteLength>=84?dv.getUint32(80,true):0;
@@ -541,18 +560,34 @@ function localCopy(k,action="get",value){
  });
 }
 function clearModel(){
+ const img=$("mvPng");if(img.src){URL.revokeObjectURL(img.src);img.removeAttribute("src")}
+ img.hidden=true;canvas.style.display="block";
  mesh=file=frame=drag=null;ctx.clearRect(0,0,canvas.width,canvas.height);
  $("mvSave").disabled=$("mvDownload").disabled=true;reset();
 }
-async function preview(f,source,saved=false){
+async function preview(f,source,saved=false,png=null){
  const t=++ticket;clearModel();info.textContent="STL okunuyor…";
  try{
+  if(!f)throw Error("Job.stl bulunamadı.");
   if(!/\.stl$/i.test(f.name)||f.size>64*1024*1024)throw Error("En fazla 64 MB boyutunda STL seç.");
   const buf=await f.arrayBuffer();if(t!==ticket)return;
-  mesh=parseSTL(buf);file=f;draw();
+  const standard=dentalSTL(buf);
+  mesh=parseSTL(standard||buf);file=f;
+  if(standard){
+   mesh.exportFile=new File([standard],f.name.slice(0,-4)+"_standard.stl",{type:"model/stl"});
+   source+=" · CAM → standart STL";
+  }
+  draw();
   info.textContent=source+" · "+f.name+" · "+mesh.size.map(x=>x.toFixed(1)).join(" × ")+" mm"+(key?"":" · İş kimliği yok, yalnızca önizleme");
   $("mvSave").disabled=saved||!key;$("mvDownload").disabled=false;
- }catch(e){if(t===ticket)info.textContent=e.message}
+ }catch(e){
+  if(t!==ticket)return;info.textContent=e.message;
+  if(png&&png.size<16*1024*1024){
+   const img=$("mvPng");
+   img.onload=()=>{if(t===ticket){img.hidden=false;canvas.style.display="none";info.textContent+=" · CAM görseli (2B)"}};
+   img.src=URL.createObjectURL(png);
+  }
+ }
 }
 const stem=s=>String(s||"").split(/[\\/]/).pop().replace(/\.stl$/i,"").normalize("NFC").toLowerCase().trim();
 async function selectPart(){
@@ -565,11 +600,14 @@ async function selectPart(){
   const session=await client.auth.getSession();if(t!==ticket)return;
   const uid=session.data.session?.user?.id;
   if(!uid)throw Error();
-  if(owner&&owner!==uid)folder.clear();owner=uid;
+  if(owner&&owner!==uid)forgetFolder();owner=uid;
   key=[uid,id];stored=await localCopy(key);
  }catch{if(t!==ticket)return;key=null;warning="Yerel kayıt kullanılamıyor. "}
  if(t!==ticket)return;
  if(stored){$("mvRemove").disabled=false;return preview(stored,"Bu cihazda kayıtlı",true)}
+ const cam=id&&folder.get("cam:"+stem(id));
+ if(cam?.length===1)return preview(cam[0].model,"CAM · "+cam[0].item,false,cam[0].png);
+ if(cam?.length>1){info.textContent="Aynı iş kimliği birden fazla klasörde var. Tek proje klasörü seç.";return}
  const matches=folder.get(stem(id))||folder.get(stem(name))||[];
  if(matches.length===1)return preview(matches[0],"Klasör önerisi · Kaydetmeden önce kontrol et");
  info.textContent=warning+(matches.length>1?"Birden fazla eşleşme var. STL seç.":folder.size?"Eşleşme yok. STL seç.":"STL veya açılmış model klasörünü seç.")+(name?" · "+name:"");
@@ -584,15 +622,49 @@ part.onchange=selectPart;
 $("mvChoose").onclick=()=>$("mvFile").click();
 $("mvFolder").onclick=()=>$("mvDir").click();
 $("mvFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)preview(f,"Önizleme")};
-$("mvDir").onchange=e=>{
- folder.clear();
- for(const f of e.target.files)if(/\.stl$/i.test(f.name)){
-  const k=stem(f.name);if(!k)continue;
-  if(!folder.has(k))folder.set(k,[]);folder.get(k).push(f);
+let scanVersion=0;
+function forgetFolder(){scanVersion++;folder.clear();$("mvScan").textContent=""}
+function readJobs(xml){
+ if(/<!DOCTYPE/i.test(xml))throw Error("XML");
+ const doc=new DOMParser().parseFromString(xml,"application/xml");
+ const jobs=doc.querySelectorAll("BlankProject > ProjectData > Jobs > Job");
+ if(!jobs.length||doc.querySelector("parsererror"))throw Error("Project.info");
+ return Array.from(jobs,j=>[stem(j.querySelector("JobInfo > Unique_JobID")?.textContent),j.querySelector("ItemNumber")?.textContent.trim()]);
+}
+$("mvDir").onchange=async e=>{
+ const files=Array.from(e.target.files);e.target.value="";
+ if(!files.length)return;
+ forgetFolder();const version=scanVersion,idx=new Map(),paths=new Map(),projects=[];
+ const add=(k,f)=>{if(k){if(!idx.has(k))idx.set(k,[]);idx.get(k).push(f)}};
+ for(const f of files){
+  const path=(f.webkitRelativePath||f.name).toLowerCase();
+  if(/(^|\/)project\.info$/.test(path))projects.push([path.slice(0,-12),f]);
+  else if(/(^|\/)(job\.stl|job_preview\.png)$/.test(path))paths.set(path,f);
+  else if(/\.stl$/i.test(f.name)&&!/^job_bars.*\.stl$/i.test(f.name))add(stem(f.name),f);
  }
- e.target.value="";selectPart();
- if(!folder.size)info.textContent="Klasörde STL bulunamadı.";
+ let found=0,errors=0;
+ for(const [base,meta] of projects){
+  if(version!==scanVersion)return;
+  $("mvScan").textContent="CAM taranıyor · "+(found+1)+" / "+projects.length;
+  found++;
+  try{
+   if(meta.size>64*1024*1024)throw Error();
+   const xml=await meta.text();if(version!==scanVersion)return;
+   for(const [id,item] of readJobs(xml)){
+    if(!id||!/^Zahn\d+$/i.test(item))continue;
+    const dir=base+item.toLowerCase()+"/";
+    const model=paths.get(dir+"job.stl"),png=paths.get(dir+"job_preview.png");
+    if(model||png)add("cam:"+id,{model,png,item});
+   }
+  }catch{errors++}
+ }
+ if(version!==scanVersion)return;
+ folder=idx;
+ const count=[...idx].filter(([k,a])=>k.startsWith("cam:")&&a.length===1).length;
+ $("mvScan").textContent=found?count+" CAM parçası eşleşti"+(errors?" · "+errors+" proje okunamadı":""):paths.size?"Project.info içeren üst klasörü seç.":idx.size+" STL adı bulundu";
+ if(dialog.open)selectPart();
 };
+
 async function change(remove){
  if(!key||(!remove&&!file))return;
  if(!confirm((remove?"Yerel kopya kaldırılsın mı?":"Bu parçanın yerel kopyası kaydedilsin mi? Önceki kopya varsa değişir.")+"\n"+$("mvTitle").textContent+"\n"+part.selectedOptions[0].textContent+(remove?"":"\n"+file.name)))return;
@@ -603,12 +675,12 @@ async function change(remove){
 $("mvRemove").onclick=()=>change(true);$("mvSave").onclick=()=>change(false);
 $("mvDownload").onclick=()=>{
  if(!file)return;
- const a=document.createElement("a");a.href=URL.createObjectURL(file);a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+ const a=document.createElement("a");const output=mesh.exportFile||file;a.href=URL.createObjectURL(output);a.download=output.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
 };
 $("mvClose").onclick=()=>dialog.close();
 function clear(){ticket++;rows=[];key=null;clearModel();part.replaceChildren();info.textContent=$("mvTitle").textContent=""}
 dialog.onclose=clear;
-return {open,logout(){if(dialog.open)dialog.close();clear();folder.clear();owner=null}};
+return {open,logout(){if(dialog.open)dialog.close();clear();forgetFolder();owner=null}};
 })();
 function modelCell(r){
  const cell=document.createElement("td"),button=document.createElement("button");
