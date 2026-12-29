@@ -57,7 +57,7 @@
 <small id="mvScan"></small><img id="mvPng" hidden alt="CAM parça önizlemesi" style="max-width:100%;max-height:48dvh;margin:auto">
 <canvas id="mvCanvas" aria-label="3B STL önizleme"></canvas>
 <section><small>Sürükle ve döndür · Shift ile kaydır · Tekerlekle yakınlaştır · Ölçüm yaklaşık, 1 STL birimi 1 mm kabul edilir.</small></section>
-<small>Sırasıyla kayıtlı yerel kopya, CAM bilgisayarı, eski bulut kopyası ve açık klasör kontrol edilir. Doğrudan bağlantı için Tailscale açık olmalı.</small>
+<small>Uzak CAM için sadece tarayıcı yeterli. Önce cihazdaki kayıtlı kopya, ardından CAM bilgisayarı, bulut ve klasör kontrol edilir.</small>
 </dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script><script>
 "use strict";
@@ -594,6 +594,7 @@ function localCopy(k,action="get",value){
  });
 }
 function clearModel(){
+ if(cancelRelay)cancelRelay();
  const img=$("mvPng");if(img.src){URL.revokeObjectURL(img.src);img.removeAttribute("src")}
  img.hidden=true;canvas.style.display="block";
  mesh=file=frame=drag=null;ctx.clearRect(0,0,canvas.width,canvas.height);
@@ -639,7 +640,8 @@ async function selectPart(){
  }catch{if(t!==ticket)return;key=null;warning="Yerel kayıt kullanılamıyor. "}
  if(t!==ticket)return;
  if(stored){$("mvRemove").disabled=false;return preview(stored,"Bu cihazda kayıtlı",true)}
- const direct=await openDirect(row,t);if(t!==ticket||direct===true)return;if(direct)warning=direct;
+ const relay=await openRelay(row,t);if(t!==ticket||relay===true)return;if(relay)warning=relay;
+ const direct=await openDirect(row,t);if(t!==ticket||direct===true)return;if(direct&&!relay)warning=direct;
  const shared=cloudFile(row);
  if(shared){
   try{await getShared(shared,t);return}
@@ -678,6 +680,61 @@ function readJobs(xml){
  if(!jobs.length||doc.querySelector("parsererror"))throw Error("Project.info");
  return Array.from(jobs,j=>[stem(j.querySelector("JobInfo > Unique_JobID")?.textContent),j.querySelector("ItemNumber")?.textContent.trim()]);
 }
+let relayOn=false,cancelRelay=null;
+async function relayCall(body){
+ const {data,error}=await client.functions.invoke("cam-relay",{body});
+ if(error||!data)throw Error("Uzak CAM izni alınamadı.");
+ return data;
+}
+async function openRelay(row,t){
+ const id=stem(row["İş ID"]||row.job_id), block=String(row["Blok ID"]||"").trim();
+ if(!/^[a-f0-9-]{36}$/.test(id)||!/^\d{1,32}$/.test(block))return "";
+ let ch,timeout,stop;
+ try{
+  if(!relayOn)relayOn=!!(await relayCall({action:"status"})).online;
+  if(t!==ticket)return true;
+  if(!relayOn)return "";
+  const {data:{session}}=await client.auth.getSession();
+  if(t!==ticket||!session)return true;
+  const rid=crypto.randomUUID(),topic="camrelay:"+session.user.id+":"+rid;
+  info.textContent="CAM bilgisayarından isteniyor · İlk yanıt yaklaşık 15 saniye sürebilir.";
+  const blob=await new Promise((resolve,reject)=>{
+   const chunks=[];let count=0,total=0,size=0,requested=false;
+   stop=cancelRelay=()=>reject(Error("İstek iptal edildi."));
+   timeout=setTimeout(()=>reject(Error("Aktarım zaman aşımına uğradı. Tekrar dene.")),115000);
+   ch=client.channel(topic,{config:{private:true}});
+   ch.on("broadcast",{event:"model"},({payload:p})=>{
+    try{
+     if(t!==ticket)return stop();
+     if(p.error)throw Error("CAM klasöründe bu parça bulunamadı veya biçimi desteklenmiyor.");
+     if(!Number.isInteger(p.total)||p.total<1||p.total>342||!Number.isInteger(p.i)||p.i<0||p.i>=p.total||(total&&p.total!==total)||typeof p.chunk!=="string"||p.chunk.length>131072)throw Error("Geçersiz model parçası.");
+     if(chunks[p.i])return;
+     total=p.total;
+     const block=Uint8Array.from(atob(p.chunk),c=>c.charCodeAt(0));
+     size+=block.length;if(size>33554432)throw Error("Dosya çok büyük.");
+     chunks[p.i]=block;count++;
+     info.textContent="Uzak CAM · %"+Math.round(count*100/total);
+     if(count===total)resolve(new Blob(chunks));
+    }catch(e){reject(e)}
+   }).subscribe(async state=>{
+    if(state==="SUBSCRIBED"&&!requested){
+     requested=true;
+     try{
+      if(t!==ticket)return stop();
+      const res=await relayCall({action:"request",id,block,rid});
+      if(res.missing)throw Error("İş ve blok doğrulanamadı.");
+      if(!res.online){relayOn=false;throw Error("CAM çevrimdışı.")}
+     }catch(e){reject(e)}
+    }else if(["CHANNEL_ERROR","TIMED_OUT","CLOSED"].includes(state))reject(Error("Uzak CAM kanalı açılamadı."));
+   });
+  });
+  if(t!==ticket)return true;
+  const model=await new Response(blob.stream().pipeThrough(new DecompressionStream("gzip"))).blob();
+  if(t!==ticket)return true;
+  await preview(new File([model],"Job.stl"),"Uzak CAM · "+block,true);return true;
+ }catch(e){return t===ticket?e.message+" ":true}
+ finally{clearTimeout(timeout);if(cancelRelay===stop)cancelRelay=null;if(ch)client.removeChannel(ch).catch(()=>{})}
+}
 let directHost="",directSeq=0;
 const hostOK=h=>typeof h==="string"&&/^[a-z0-9-]{1,63}\.[a-z0-9-]{1,63}\.ts\.net$/.test(h);
 async function askCam(body){
@@ -702,13 +759,17 @@ async function checkCam(){
  const seq=++directSeq,label=$("directStatus");
  label.textContent="CAM kontrol ediliyor…";
  try{
+  const online=await relayCall({action:"status"}).catch(()=>null);
+  if(seq!==directSeq)return;
+  relayOn=!!online?.online;
+  if(relayOn){directHost="";label.textContent="Uzak CAM çevrimiçi · Tarayıcı erişimi hazır";return}
   const state=await askCam({action:"status"});
   if(seq!==directSeq)return;
   directHost=hostOK(state.host)?state.host:"";
   if(!directHost){label.textContent="CAM bilgisayarı bağlı değil";return}
   const ok=await camFetch(directHost,"health","",5000);
   if(seq===directSeq)label.textContent=ok?"CAM çevrimiçi":"CAM yanıtı geçersiz";
- }catch{if(seq===directSeq)label.textContent=directHost?"CAM erişilemiyor · Tailscale bağlantısını kontrol et":"CAM erişimi yok"}
+ }catch{if(seq===directSeq)label.textContent=directHost?"Uzak CAM çevrimdışı · CAM bilgisayarını kontrol et":"CAM erişimi yok"}
 }
 $("directRefresh").onclick=checkCam;
 async function openDirect(row,t){
@@ -725,7 +786,7 @@ async function openDirect(row,t){
   return true;
  }catch(e){
   if(t!==ticket)return true;
-  return (e.name==="AbortError"||e.name==="TypeError"?"CAM bilgisayarına ulaşılamadı. Tailscale bağlantısını kontrol et.":e.message)+" ";
+  return (e.name==="AbortError"||e.name==="TypeError"?"CAM bilgisayarına ulaşılamadı.":e.message)+" ";
  }
 }
 
@@ -911,7 +972,7 @@ $("mvDownload").onclick=()=>{
 $("mvClose").onclick=()=>dialog.close();
 function clear(){ticket++;rows=[];key=null;clearModel();part.replaceChildren();info.textContent=$("mvTitle").textContent=""}
 dialog.onclose=clear;
-return {open,restore,refreshCloud,checkCam,summary,coverage,ready:()=>scanned||remote.size>0,logout(){directSeq++;directHost="";$("directStatus").textContent="";remoteToken++;remote.clear();$("modelCloud").textContent="";epoch++;directory=null;if(dialog.open)dialog.close();clear();forgetFolder();owner=null}};
+return {open,restore,refreshCloud,checkCam,summary,coverage,ready:()=>scanned||remote.size>0,logout(){relayOn=false;directSeq++;directHost="";$("directStatus").textContent="";remoteToken++;remote.clear();$("modelCloud").textContent="";epoch++;directory=null;if(dialog.open)dialog.close();clear();forgetFolder();owner=null}};
 })();
 function modelCell(r){
  const cell=document.createElement("td"),button=document.createElement("button");
