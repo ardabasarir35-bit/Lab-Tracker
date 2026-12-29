@@ -49,7 +49,7 @@
 <section><button id="mvChoose">STL seç</button><button id="mvFolder">CAM / klasör tara</button>
 <input hidden type="file" id="mvFile" accept=".stl"><input hidden id="mvDir" type="file" webkitdirectory multiple>
 <button id="mvSave">Bu cihazda kaydet</button><button id="mvRemove">Bağı kaldır</button><button id="mvDownload">STL indir</button></section>
-<div role="status" id="mvInfo"></div>
+<div role="status" id="mvInfo"></div><button type="button" id="mvRetry" hidden>Tekrar dene</button>
 <section><button data-pose="0">Üst</button><button data-pose="1">Alt</button><button data-pose="2">Yan</button><button data-pose="3">Sıfırla</button>
 <button id="mvMinus" aria-label="Uzaklaştır">−</button><button id="mvPlus" aria-label="Yaklaştır">+</button>
 <label>Kesit <input type="range" min="-100" max="100" id="mvCut" value="100"></label>
@@ -594,6 +594,7 @@ function localCopy(k,action="get",value){
  });
 }
 function clearModel(){
+ $("mvRetry").hidden=true;
  if(cancelRelay)cancelRelay();
  const img=$("mvPng");if(img.src){URL.revokeObjectURL(img.src);img.removeAttribute("src")}
  img.hidden=true;canvas.style.display="block";
@@ -659,6 +660,8 @@ async function selectPart(){
  if(cam?.length>1){info.textContent="Aynı iş kimliği birden fazla klasörde var. Tek proje klasörü seç.";return}
  const matches=folder.get(stem(id))||folder.get(stem(name))||[];
  if(matches.length===1)return preview(matches[0],"Klasör önerisi · Kaydetmeden önce kontrol et");
+ $("mvRetry").hidden=!id;
+ if(warning&&!matches.length){info.textContent=warning+" · Blok "+(row["Blok ID"]||"—")+" · "+(row["Diş kodu"]||"");return}
  info.textContent=warning+(matches.length>1?"Birden fazla eşleşme var. STL seç.":folder.size?"Eşleşme yok. STL seç.":"STL veya açılmış model klasörünü seç.")+(name?" · "+name:"");
 }
 function open(r){
@@ -668,6 +671,7 @@ function open(r){
  part.selectedIndex=0;dialog.showModal();selectPart();
 }
 part.onchange=selectPart;
+$("mvRetry").onclick=selectPart;
 $("mvChoose").onclick=()=>$("mvFile").click();
 $("mvFolder").onclick=()=>$("mvDir").click();
 $("mvFile").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)preview(f,"Önizleme")};
@@ -686,10 +690,28 @@ async function relayCall(body){
  if(error||!data)throw Error("Uzak CAM izni alınamadı.");
  return data;
 }
+const partCache=new Map();
 async function openRelay(row,t){
+ for(let attempt=1;attempt<=3;attempt++){
+  if(t!==ticket)return true;
+  const result=await relayAttempt(row,t,attempt);
+  if(result!==null)return result;
+  if(attempt<3&&t===ticket){
+   info.textContent="Bağlantı kesildi. Yeniden deneniyor · "+(attempt+1)+"/3";
+   await new Promise(done=>setTimeout(done,attempt*1000));
+  }
+ }
+ return "Uzak CAM bağlantısı 3 denemede kurulamadı.";
+}
+async function relayAttempt(row,t,attempt){
  const id=stem(row["İş ID"]||row.job_id), block=String(row["Blok ID"]||"").trim();
  if(!/^[a-f0-9-]{36}$/.test(id)||!/^\d{1,32}$/.test(block))return "";
- let ch,timeout,stop;
+ const cacheKey=id+"|"+block;
+ if(partCache.has(cacheKey)){
+  await preview(partCache.get(cacheKey),"Uzak CAM · "+block+" · Bu pencerede açıldı",true);
+  return true;
+ }
+ let ch,timeout,stop,ended=false;
  try{
   if(!relayOn)relayOn=!!(await relayCall({action:"status"})).online;
   if(t!==ticket)return true;
@@ -697,27 +719,31 @@ async function openRelay(row,t){
   const {data:{session}}=await client.auth.getSession();
   if(t!==ticket||!session)return true;
   const rid=crypto.randomUUID(),topic="camrelay:"+session.user.id+":"+rid;
-  info.textContent="CAM bilgisayarından isteniyor · İlk yanıt yaklaşık 15 saniye sürebilir.";
+  info.textContent="CAM bağlantısı kuruluyor · "+attempt+"/3";
   const blob=await new Promise((resolve,reject)=>{
    const chunks=[];let count=0,total=0,size=0,requested=false;
    stop=cancelRelay=()=>reject(Error("İstek iptal edildi."));
-   timeout=setTimeout(()=>reject(Error("Aktarım zaman aşımına uğradı. Tekrar dene.")),115000);
+   function arm(ms){clearTimeout(timeout);timeout=setTimeout(()=>reject(Error("relayRetry")),ms)}
+   arm(12000);
    ch=client.channel(topic,{config:{private:true}});
    ch.on("broadcast",{event:"model"},({payload:p})=>{
     try{
      if(t!==ticket)return stop();
-     if(p.error)throw Error("CAM klasöründe bu parça bulunamadı veya biçimi desteklenmiyor.");
+     if(ended)return;
+     if(p.error)throw Error("CAM bu parçayı gönderemedi. Dosya eksik, eşleşme birden fazla veya boyut sınırı aşılmış olabilir.");
      if(!Number.isInteger(p.total)||p.total<1||p.total>342||!Number.isInteger(p.i)||p.i<0||p.i>=p.total||(total&&p.total!==total)||typeof p.chunk!=="string"||p.chunk.length>131072)throw Error("Geçersiz model parçası.");
      if(chunks[p.i])return;
      total=p.total;
      const block=Uint8Array.from(atob(p.chunk),c=>c.charCodeAt(0));
      size+=block.length;if(size>33554432)throw Error("Dosya çok büyük.");
-     chunks[p.i]=block;count++;
+     chunks[p.i]=block;count++;arm(25000);
      info.textContent="Uzak CAM · %"+Math.round(count*100/total);
      if(count===total)resolve(new Blob(chunks));
     }catch(e){reject(e)}
    }).subscribe(async state=>{
+    if(ended||t!==ticket)return;
     if(state==="SUBSCRIBED"&&!requested){
+     arm(65000);info.textContent="Uzak CAM · Model bekleniyor · "+attempt+"/3";
      requested=true;
      try{
       if(t!==ticket)return stop();
@@ -725,15 +751,29 @@ async function openRelay(row,t){
       if(res.missing)throw Error("İş ve blok doğrulanamadı.");
       if(!res.online){relayOn=false;throw Error("CAM çevrimdışı.")}
      }catch(e){reject(e)}
-    }else if(["CHANNEL_ERROR","TIMED_OUT","CLOSED"].includes(state))reject(Error("Uzak CAM kanalı açılamadı."));
+    }else if(["CHANNEL_ERROR","TIMED_OUT","CLOSED"].includes(state))reject(Error("relayRetry"));
    });
   });
   if(t!==ticket)return true;
   const model=await new Response(blob.stream().pipeThrough(new DecompressionStream("gzip"))).blob();
   if(t!==ticket)return true;
-  await preview(new File([model],"Job.stl"),"Uzak CAM · "+block,true);return true;
- }catch(e){return t===ticket?e.message+" ":true}
- finally{clearTimeout(timeout);if(cancelRelay===stop)cancelRelay=null;if(ch)client.removeChannel(ch).catch(()=>{})}
+  const received=new File([model],"Job.stl");
+  await preview(received,"Uzak CAM · "+block,true);
+  if(file===received&&mesh){
+   let bytes=received.size;
+   for(const prev of partCache.values())bytes+=prev.size;
+   while(partCache.size&&bytes>64*1024*1024){
+    const oldest=partCache.keys().next().value;bytes-=partCache.get(oldest).size;partCache.delete(oldest);
+   }
+   partCache.set(cacheKey,received);
+  }
+  return true;
+ }catch(e){
+  if(t!==ticket)return true;
+  if(e.message==="relayRetry")return null;
+  return e.message+" ";
+ }
+ finally{ended=true;clearTimeout(timeout);if(cancelRelay===stop)cancelRelay=null;if(ch)client.removeChannel(ch).catch(()=>{})}
 }
 let directHost="",directSeq=0;
 const hostOK=h=>typeof h==="string"&&/^[a-z0-9-]{1,63}\.[a-z0-9-]{1,63}\.ts\.net$/.test(h);
@@ -970,7 +1010,7 @@ $("mvDownload").onclick=()=>{
  const a=document.createElement("a");const output=mesh.exportFile||file;a.href=URL.createObjectURL(output);a.download=output.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
 };
 $("mvClose").onclick=()=>dialog.close();
-function clear(){ticket++;rows=[];key=null;clearModel();part.replaceChildren();info.textContent=$("mvTitle").textContent=""}
+function clear(){partCache.clear();ticket++;rows=[];key=null;clearModel();part.replaceChildren();info.textContent=$("mvTitle").textContent=""}
 dialog.onclose=clear;
 return {open,restore,refreshCloud,checkCam,summary,coverage,ready:()=>scanned||remote.size>0,logout(){relayOn=false;directSeq++;directHost="";$("directStatus").textContent="";remoteToken++;remote.clear();$("modelCloud").textContent="";epoch++;directory=null;if(dialog.open)dialog.close();clear();forgetFolder();owner=null}};
 })();
