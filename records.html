@@ -353,7 +353,7 @@ function drawPeriods(){
 }
 $("weekly").onclick=()=>{byMonth=false;drawPeriods()};
 $("monthly").onclick=()=>{byMonth=true;drawPeriods()};
-function show(logged){if(logged){modelViewer.restore();modelViewer.refreshCloud();modelViewer.checkCam()}if(!logged){modelViewer.logout();preparePeriods([])}$("login").classList.toggle("hidden",logged);$("dashboard").classList.toggle("hidden",!logged)}
+function show(logged){if(logged){modelViewer.restore();modelViewer.refreshCloud();modelViewer.monitorCam()}if(!logged){modelViewer.logout();preparePeriods([])}$("login").classList.toggle("hidden",logged);$("dashboard").classList.toggle("hidden",!logged)}
 function err(message){$("message").textContent=message||""}
 async function load(){
  err("");$("count").textContent="Kayıtlar yükleniyor…";const sheet=$("sheet").value;let items=[];
@@ -795,6 +795,36 @@ async function camFetch(host,path,ticket,ms){
   return await r.blob();
  }finally{clearTimeout(timer)}
 }
+let camTimer=null,camMonitoring=false,checking=false;
+function monitorCam(){
+ camMonitoring=true;
+ clearInterval(camTimer);
+ camTimer=setInterval(refreshCamStatus,30000);
+ return checkCam();
+}
+async function refreshCamStatus(){
+ if(!camMonitoring||document.hidden||checking)return;
+ checking=true;
+ const seq=directSeq;
+ try{
+  const result=await relayCall({action:"status"});
+  if(seq!==directSeq||!camMonitoring)return;
+  relayOn=!!result.online;
+  if(relayOn){
+   directHost="";
+   $("directStatus").textContent="Uzak CAM çevrimiçi · Tarayıcı erişimi hazır";
+  }else if(directHost){
+   const ok=await camFetch(directHost,"health","",5000).catch(()=>false);
+   if(seq===directSeq&&camMonitoring)$("directStatus").textContent=ok?"CAM çevrimiçi":"Uzak CAM çevrimdışı · Yeniden kontrol ediliyor";
+  }else{
+   $("directStatus").textContent="Uzak CAM çevrimdışı · Yeniden kontrol ediliyor";
+  }
+ }catch{
+  if(seq===directSeq&&camMonitoring)$("directStatus").textContent="CAM durumu alınamadı · Yeniden denenecek";
+ }finally{checking=false}
+}
+document.addEventListener?.("visibilitychange",refreshCamStatus);
+window.addEventListener("online",refreshCamStatus);
 async function checkCam(){
  const seq=++directSeq,label=$("directStatus");
  label.textContent="CAM kontrol ediliyor…";
@@ -1012,7 +1042,7 @@ $("mvDownload").onclick=()=>{
 $("mvClose").onclick=()=>dialog.close();
 function clear(){partCache.clear();ticket++;rows=[];key=null;clearModel();part.replaceChildren();info.textContent=$("mvTitle").textContent=""}
 dialog.onclose=clear;
-return {open,restore,refreshCloud,checkCam,summary,coverage,ready:()=>scanned||remote.size>0,logout(){relayOn=false;directSeq++;directHost="";$("directStatus").textContent="";remoteToken++;remote.clear();$("modelCloud").textContent="";epoch++;directory=null;if(dialog.open)dialog.close();clear();forgetFolder();owner=null}};
+return {open,restore,refreshCloud,checkCam,monitorCam,summary,coverage,ready:()=>scanned||remote.size>0,logout(){camMonitoring=false;clearInterval(camTimer);camTimer=null;relayOn=false;directSeq++;directHost="";$("directStatus").textContent="";remoteToken++;remote.clear();$("modelCloud").textContent="";epoch++;directory=null;if(dialog.open)dialog.close();clear();forgetFolder();owner=null}};
 })();
 function modelCell(r){
  const cell=document.createElement("td"),button=document.createElement("button");
